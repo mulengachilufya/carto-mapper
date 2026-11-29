@@ -13,6 +13,7 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
   const [status, setStatus] = useState<"checking" | "paid" | "unpaid" | "waiting" | "error">("checking");
   const [checkout, setCheckout] = useState<{ url: string; reference: string } | null>(null);
   const [checkoutAvailable, setCheckoutAvailable] = useState(false);
+  const [receiptMode, setReceiptMode] = useState(false);
   const [starting, setStarting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -35,9 +36,10 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
           else setStatus("error");
           return;
         }
-        const result = await response.json() as { isPaid: boolean; checkoutAvailable: boolean };
+        const result = await response.json() as { isPaid: boolean; checkoutAvailable: boolean; receiptMode: boolean };
         if (!active) return;
         setCheckoutAvailable(result.checkoutAvailable);
+        setReceiptMode(result.receiptMode);
         if (result.isPaid) {
           setStatus("paid");
           if (returningFromPayment && !downloaded.current) {
@@ -65,6 +67,10 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
     };
   }, [attempt, download, mapId, returningFromPayment]);
 
+  function rememberCheckout() {
+    try { sessionStorage.setItem("cartomapper:checkout", mapId); } catch { /* My maps remains available. */ }
+  }
+
   async function prepareCheckout() {
     setStarting(true);
     try {
@@ -72,7 +78,10 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
       if (!response.ok) throw new Error("Could not start checkout");
       const result = await response.json();
       if (result.isPaid) window.location.assign(download);
-      else setCheckout({ url: result.url, reference: result.reference });
+      else if (result.receiptEmail) {
+        rememberCheckout();
+        window.location.assign(result.url);
+      } else setCheckout({ url: result.url, reference: result.reference });
     } catch {
       setStatus("error");
     } finally {
@@ -108,7 +117,7 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
               {copied ? "Copied" : "Copy reference"}
             </Button>
             <Button onClick={() => {
-              sessionStorage.setItem("cartomapper:checkout", mapId);
+              rememberCheckout();
               window.location.assign(checkout.url);
             }}>Continue to Selar</Button>
           </div>
@@ -117,7 +126,7 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
       {status !== "paid" && <p role="status" className="mt-3 text-sm text-muted">
         {status === "checking" ? (returningFromPayment ? "Verifying your payment…" : "Checking export access…")
           : status === "waiting" ? "Your payment is still waiting for verification. You can check again without paying a second time."
-            : status === "error" ? "Payment status is temporarily unavailable." : checkoutAvailable ? "One purchase unlocks this map." : "Checkout is currently unavailable."}
+            : status === "error" ? "Payment status is temporarily unavailable." : checkoutAvailable ? receiptMode ? "Keep the prefilled receipt address at Selar checkout so we can match this purchase to your map." : "One purchase unlocks this map." : "Checkout is currently unavailable."}
       </p>}
     </dialog>
   );

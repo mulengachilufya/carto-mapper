@@ -4,14 +4,23 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import { isPaid } from "./entitlement";
 
 export function selarConfig() {
-  const { SELAR_CHECKOUT_URL, SELAR_PRODUCT_ID, SELAR_VERIFIER_URL, SELAR_VERIFIER_TOKEN, URL: netlifyUrl } = process.env;
+  const { SELAR_CHECKOUT_URL, SELAR_PRODUCT_ID, SELAR_VERIFIER_URL, SELAR_VERIFIER_TOKEN, SELAR_RECEIPT_INBOX, URL: netlifyUrl } = process.env;
   if (!SELAR_CHECKOUT_URL || !SELAR_PRODUCT_ID || !SELAR_VERIFIER_URL || !SELAR_VERIFIER_TOKEN) return null;
   const checkout = URL.canParse(SELAR_CHECKOUT_URL) ? new URL(SELAR_CHECKOUT_URL) : null;
   const verifier = URL.canParse(SELAR_VERIFIER_URL) ? new URL(SELAR_VERIFIER_URL) : null;
   if (!checkout || !verifier || checkout.protocol !== "https:" || verifier.protocol !== "https:" ||
       !["selar.com", "selar.co", "www.selar.com", "www.selar.co"].includes(checkout.hostname) ||
       checkout.username || checkout.password || verifier.username || verifier.password) return null;
-  return { checkout, verifier, token: SELAR_VERIFIER_TOKEN, productId: SELAR_PRODUCT_ID, site: netlifyUrl || "https://cartomapper.online" };
+  const inbox = SELAR_RECEIPT_INBOX?.trim().toLowerCase();
+  if (inbox && !/^[a-z0-9.!#$%&'*=/^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(inbox)) return null;
+  return { checkout, verifier, token: SELAR_VERIFIER_TOKEN, productId: SELAR_PRODUCT_ID,
+    site: netlifyUrl || "https://cartomapper.online", inbox };
+}
+
+function receiptAlias(inbox: string | undefined, reference: string): string | undefined {
+  if (!inbox) return;
+  const at = inbox.indexOf("@");
+  return `${inbox.slice(0, at)}+cmo-${reference.replace(/-/g, "")}${inbox.slice(at)}`;
 }
 
 export async function startSelar(mapId: string, user: { id: string; email?: string }, config: NonNullable<ReturnType<typeof selarConfig>>) {
@@ -23,12 +32,13 @@ export async function startSelar(mapId: string, user: { id: string; email?: stri
 
   const url = new URL(config.checkout);
   url.searchParams.set("add_to_cart", "1");
-  if (user.email) url.searchParams.set("email", user.email);
+  const receiptEmail = receiptAlias(config.inbox, data.reference);
+  if (receiptEmail || user.email) url.searchParams.set("email", receiptEmail ?? user.email!);
   url.searchParams.set("mapId", mapId);
   url.searchParams.set("userId", user.id);
   url.searchParams.set("cmo_reference", data.reference);
   url.searchParams.set("return_url", new URL(`/editor/${mapId}?payment=success`, config.site).href);
-  return { url: url.href, reference: data.reference as string };
+  return { url: url.href, reference: data.reference as string, receiptEmail };
 }
 
 const verifiedOrder = z.object({
@@ -50,7 +60,10 @@ export async function verifySelar(mapId: string, config: NonNullable<ReturnType<
   const response = await fetch(config.verifier, {
     method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(4500),
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.token}` },
-    body: JSON.stringify({ reference: data.reference, productId: config.productId, since: data.created_at }),
+    body: JSON.stringify({
+      reference: data.reference, productId: config.productId, since: data.created_at,
+      receiptEmail: receiptAlias(config.inbox, data.reference),
+    }),
   });
   if (response.status === 404 || response.status === 202) return false;
   if (!response.ok) throw new Error("The payment verifier is unavailable");

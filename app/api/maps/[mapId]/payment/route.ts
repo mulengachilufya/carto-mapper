@@ -13,7 +13,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/maps/
     const config = selarConfig();
     const paid = await isPaid(mapId) ||
       (Boolean(config && new URL(request.url).searchParams.get("verify") === "1") && await verifySelar(mapId, config!));
-    return Response.json({ mapId, isPaid: paid, checkoutAvailable: Boolean(config) }, { headers: privateResponse });
+    return Response.json({ mapId, isPaid: paid, checkoutAvailable: Boolean(config), receiptMode: Boolean(config?.inbox) }, { headers: privateResponse });
   } catch {
     return Response.json({ error: "Payment verification is temporarily unavailable." }, { status: 503, headers: privateResponse });
   }
