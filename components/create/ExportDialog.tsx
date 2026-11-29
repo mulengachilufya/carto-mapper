@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
+import { EXPORT_PRICE } from "@/lib/export/price";
+
+type Status = "checking" | "unpaid" | "waiting" | "paid" | "error";
+type Payment = { isPaid?: boolean; pending?: boolean; started?: boolean; enabled?: boolean; receiptMode?: boolean; url?: string };
 
 export function ExportDialog({ mapId, returningFromPayment, children, onClose }: {
   mapId: string;
@@ -10,14 +14,14 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [status, setStatus] = useState<"checking" | "paid" | "unpaid" | "waiting" | "error">("checking");
-  const [checkout, setCheckout] = useState<{ url: string; reference: string } | null>(null);
-  const [checkoutAvailable, setCheckoutAvailable] = useState(false);
+  const [status, setStatus] = useState<Status>("checking");
+  const [started, setStarted] = useState(false);
   const [receiptMode, setReceiptMode] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [working, setWorking] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const downloaded = useRef(false);
+  const returnSubmitted = useRef(false);
+  const payment = `/api/maps/${mapId}/payment`;
   const download = `/api/maps/${mapId}/export`;
 
   useEffect(() => {
@@ -27,22 +31,24 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
-    const poll = async (remaining: number) => {
+    let pending = false;
+    let automated = false;
+    let lastVerify = 0;
+    const poll = async () => {
       try {
-        const response = await fetch(`/api/maps/${mapId}/payment${returningFromPayment || attempt ? "?verify=1" : ""}`, { cache: "no-store" });
+        // Check Postgres quickly for manual approval. Check the receipt service less often.
+        const verify = automated && Date.now() - lastVerify > 5000;
+        if (verify) lastVerify = Date.now();
+        const response = await fetch(payment + (verify ? "?verify=1" : ""), { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const result = await response.json() as Payment;
         if (!active) return;
-        if (!response.ok) {
-          if (remaining) timer = window.setTimeout(() => void poll(remaining - 1), 1500);
-          else setStatus("error");
-          return;
-        }
-        const result = await response.json() as { isPaid: boolean; checkoutAvailable: boolean; receiptMode: boolean };
-        if (!active) return;
-        setCheckoutAvailable(result.checkoutAvailable);
-        setReceiptMode(result.receiptMode);
+        automated = Boolean(result.enabled);
+        setReceiptMode(Boolean(result.receiptMode));
+        setStarted(Boolean(result.started || result.pending));
         if (result.isPaid) {
           setStatus("paid");
-          if (returningFromPayment && !downloaded.current) {
+          if ((returningFromPayment || pending || attempt > 0) && !downloaded.current) {
             downloaded.current = true;
             const url = new URL(window.location.href);
             url.searchParams.delete("payment");
@@ -51,41 +57,57 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
             anchor.href = download;
             anchor.click();
           }
-        } else if (remaining) {
-          timer = window.setTimeout(() => void poll(remaining - 1), 1500);
-        } else setStatus(returningFromPayment || attempt ? "waiting" : "unpaid");
+          return;
+        }
+        pending = Boolean(result.pending);
+        if (returningFromPayment && result.started && !pending && !returnSubmitted.current) {
+          returnSubmitted.current = true;
+          const sent = await fetch(payment, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "request" }),
+          });
+          if (!sent.ok) {
+            returnSubmitted.current = false;
+            throw new Error();
+          }
+          pending = true;
+        }
+        if (!active) return;
+        setStatus(pending ? "waiting" : "unpaid");
+        if (pending) timer = window.setTimeout(() => void poll(), 1000);
       } catch {
         if (!active) return;
-        if (remaining) timer = window.setTimeout(() => void poll(remaining - 1), 1500);
+        if (pending) timer = window.setTimeout(() => void poll(), 2000);
         else setStatus("error");
       }
     };
-    void poll(returningFromPayment || attempt ? 12 : 0);
+    void poll();
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [attempt, download, mapId, returningFromPayment]);
+  }, [attempt, download, payment, returningFromPayment]);
 
-  function rememberCheckout() {
-    try { sessionStorage.setItem("cartomapper:checkout", mapId); } catch { /* My maps remains available. */ }
-  }
-
-  async function prepareCheckout() {
-    setStarting(true);
+  async function act(action: "checkout" | "request") {
+    setWorking(true);
     try {
-      const response = await fetch(`/api/maps/${mapId}/payment`, { method: "POST" });
-      if (!response.ok) throw new Error("Could not start checkout");
-      const result = await response.json();
+      const response = await fetch(payment, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
+      });
+      if (!response.ok) throw new Error();
+      const result = await response.json() as Payment;
       if (result.isPaid) window.location.assign(download);
-      else if (result.receiptEmail) {
-        rememberCheckout();
+      else if (result.url) {
+        try { sessionStorage.setItem("cartomapper:checkout", mapId); } catch { /* My maps remains available. */ }
         window.location.assign(result.url);
-      } else setCheckout({ url: result.url, reference: result.reference });
+      } else {
+        setStatus("waiting");
+        setAttempt((value) => value + 1);
+      }
     } catch {
       setStatus("error");
     } finally {
-      setStarting(false);
+      setWorking(false);
     }
   }
 
@@ -99,34 +121,24 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
       <div className="my-4 overflow-hidden rounded-lg border border-line">{children}</div>
       <p className="text-sm text-muted">Includes unlimited edits &amp; re-downloads for this map.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        {status === "paid" ? <Button href={download}>Download PDF &amp; SVG</Button> : (
-          <Button onClick={prepareCheckout} disabled={!checkoutAvailable || status !== "unpaid" || starting || Boolean(checkout)}>
-            {starting ? "Opening checkout…" : "Download High-Res Vector (PDF & SVG) — $2"}
-          </Button>
+        {status === "paid" ? <Button href={download}>Download PDF &amp; SVG</Button> : status === "unpaid" && (
+          <>
+            <Button onClick={() => act("checkout")} disabled={working}>
+              Download High-Res Vector (PDF &amp; SVG) for {EXPORT_PRICE}
+            </Button>
+            {started && <Button variant="secondary" onClick={() => act("request")} disabled={working}>I’ve paid</Button>}
+          </>
         )}
-        {(status === "waiting" || status === "error" || (status === "unpaid" && checkoutAvailable)) && (
-          <Button variant="secondary" onClick={() => { setStatus("checking"); setAttempt((value) => value + 1); }}>{status === "unpaid" ? "I’ve already paid" : "Check payment again"}</Button>
+        {status === "error" && (
+          <Button variant="secondary" onClick={() => { setStatus("checking"); setAttempt((value) => value + 1); }}>Check again</Button>
         )}
       </div>
-      {checkout && (
-        <div className="mt-4 space-y-3 rounded-lg border border-line p-4">
-          <p className="text-sm">Enter this reference in the CartoMapper Reference field at Selar checkout.</p>
-          <p className="break-all select-all text-sm font-semibold">{checkout.reference}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => navigator.clipboard.writeText(checkout.reference).then(() => setCopied(true)).catch(() => {})}>
-              {copied ? "Copied" : "Copy reference"}
-            </Button>
-            <Button onClick={() => {
-              rememberCheckout();
-              window.location.assign(checkout.url);
-            }}>Continue to Selar</Button>
-          </div>
-        </div>
-      )}
       {status !== "paid" && <p role="status" className="mt-3 text-sm text-muted">
         {status === "checking" ? (returningFromPayment ? "Verifying your payment…" : "Checking export access…")
-          : status === "waiting" ? "Your payment is still waiting for verification. You can check again without paying a second time."
-            : status === "error" ? "Payment status is temporarily unavailable." : checkoutAvailable ? receiptMode ? "Keep the prefilled receipt address at Selar checkout so we can match this purchase to your map." : "One purchase unlocks this map." : "Checkout is currently unavailable."}
+          : status === "waiting" ? "Waiting for payment approval. Your download will start here when approved. You can also come back from My maps."
+            : status === "error" ? "Payment status is temporarily unavailable."
+              : receiptMode ? "Keep the prefilled receipt address at checkout so we can match the purchase to this map."
+                : "Use your account email at Selar checkout. Return here and choose I’ve paid to request approval."}
       </p>}
     </dialog>
   );

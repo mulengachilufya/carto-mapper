@@ -37,7 +37,7 @@ export function Free() {
         <div className="plate lg:mt-6">
           <div className="p-8">
             <p className="font-medium text-atlas-leather">High-resolution exports</p>
-            <p className="display mt-3 text-6xl font-semibold text-atlas-ink">$2
+            <p className="display mt-3 text-6xl font-semibold text-atlas-ink">$3.99
               <span className="ml-2 text-2xl font-normal text-atlas-ink-2">USD per map</span>
             </p>
             <p className="mt-6 leading-relaxed text-atlas-ink-2">

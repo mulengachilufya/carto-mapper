@@ -49,7 +49,7 @@ Welcome to CartoMapper. Your account is ready.
 
 Describe the map you need in a sentence, add whatever data you have (a spreadsheet, a report, a list of places), and CartoMapper draws it in under three minutes, with a clear title, labels and a legend that means something.
 
-Create, edit, and preview as many maps as you like for free. Pay $2 USD once per map to unlock watermark-free PDF and SVG exports. Every map is saved to My maps.
+Create, edit, and preview as many maps as you like for free. Pay $3.99 USD once per map to unlock watermark-free PDF and SVG exports. Every map is saved to My maps.
 
 Make your first map: ${cta}
 
@@ -71,7 +71,7 @@ The CartoMapper team`;
       CartoMapper draws it in under three minutes, with a clear title, labels and a legend that means something.
     </p>
     <p style="margin:0 0 22px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.7;color:#46504c;">
-      Create, edit, and preview maps for free. Pay <strong style="color:#111614;">$2 USD per map</strong>
+      Create, edit, and preview maps for free. Pay <strong style="color:#111614;">$3.99 USD per map</strong>
       to unlock watermark-free PDF and SVG exports.
     </p>
     <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#8b2e26;border-radius:999px;">

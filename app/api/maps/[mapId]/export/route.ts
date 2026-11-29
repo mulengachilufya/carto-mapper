@@ -1,5 +1,5 @@
 import { artwork } from "@/lib/export/artwork";
-import { isPaid, privateResponse } from "@/lib/export/entitlement";
+import { PAID, privateResponse } from "@/lib/export/entitlement";
 import { makeArchive, makePdf, standaloneSvg } from "@/lib/export/vector";
 import { getOwnJob } from "@/lib/jobs";
 import { parseMapSpec } from "@/lib/mapspec/schema";
@@ -11,13 +11,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/maps/
   const [{ mapId }, user] = await Promise.all([params, getCurrentUser()]);
   const map = user ? await getOwnJob(mapId, user.id) : null;
   if (!map) return Response.json({ error: "Map not found" }, { status: 404, headers: privateResponse });
-  let paid: boolean;
-  try {
-    paid = await isPaid(map.id);
-  } catch {
-    return Response.json({ error: "Payment verification is temporarily unavailable." }, { status: 503, headers: privateResponse });
-  }
-  if (!paid) return Response.json({ error: "This map has not been unlocked." }, { status: 402, headers: privateResponse });
+  if (map.status !== PAID) return Response.json({ error: "This map has not been unlocked." }, { status: 402, headers: privateResponse });
 
   const spec = parseMapSpec(map.map_spec);
   const { svg, width, height, fonts } = await artwork(spec, map.uploaded_data?.rows ?? [], false);

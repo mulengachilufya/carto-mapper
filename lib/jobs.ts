@@ -1,3 +1,4 @@
+import type { ExportDetails } from "@/lib/export/entitlement";
 import type { ColumnRoles, Row } from "@/lib/data/parse";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
@@ -8,6 +9,8 @@ export interface JobRow {
   map_spec: unknown;
   uploaded_data: { columns: string[]; rows: Row[]; roles?: ColumnRoles; illustrative?: boolean; locationSource?: "natural-earth-places" } | null;
   vibe_prompt: string | null;
+  status: string | null;
+  output_options: { exportPayment?: ExportDetails; [key: string]: unknown } | null;
 }
 
 /** A saved map, only if it belongs to `userId`. */
@@ -16,7 +19,7 @@ export async function getOwnJob(jobId: string, userId: string): Promise<JobRow |
   if (!sb || !jobId || !userId || !/^[0-9a-f-]{36}$/i.test(jobId)) return null;
   const { data, error } = await sb
     .from("map_jobs")
-    .select("id, user_id, created_at, map_spec, uploaded_data, vibe_prompt")
+    .select("id, user_id, created_at, map_spec, uploaded_data, vibe_prompt, status, output_options")
     .eq("id", jobId)
     .eq("user_id", userId)
     .is("deleted_at", null)

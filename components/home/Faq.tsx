@@ -23,7 +23,7 @@ const FAQ = [
   },
   {
     q: "Is it really free?",
-    a: "Creating, editing, and previewing maps is free. Pay $2 USD once per map for high-resolution PDF and SVG files, including future downloads.",
+    a: "Creating, editing, and previewing maps is free. Pay $3.99 USD once per map for high-resolution PDF and SVG files, including future downloads.",
   },
   {
     q: "Why do I need an account?",

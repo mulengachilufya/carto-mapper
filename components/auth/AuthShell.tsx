@@ -24,7 +24,7 @@ export function AuthShell({ title, sub, children, footer }: { title: string; sub
               Any place on Earth. <em className="font-normal text-atlas-sage">An atlas-grade map</em> in three minutes.
             </p>
             <ul className="mt-8 space-y-2.5 text-atlas-paper/80">
-              {["Unlimited free map editing", "Watermark-free PDF and SVG for $2 per map", "Your maps saved to your account"].map((t) => (
+              {["Unlimited free map editing", "Watermark-free PDF and SVG for $3.99 per map", "Your maps saved to your account"].map((t) => (
                 <li key={t} className="flex items-center gap-3">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-atlas-green/80 text-[11px] text-atlas-pine">✓</span>
                   {t}

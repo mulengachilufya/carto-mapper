@@ -1,7 +1,7 @@
 # CartoMapper — setup guide
 
 Creating, editing, and previewing maps is free. Each saved map uses its existing
-`map_jobs.id` UUID. A single $2 USD purchase unlocks high-resolution PDF and SVG
+`map_jobs.id` UUID. A single $3.99 USD purchase unlocks high-resolution PDF and SVG
 exports on that UUID, including later edits and re-downloads.
 
 ---
@@ -59,52 +59,51 @@ then **API Keys → Create** and set `RESEND_API_KEY` in Netlify. The sender def
 `CartoMapper <hello@cartomapper.online>` (override with `RESEND_FROM`). Without the key,
 sign-up still works; the welcome email is just skipped.
 
-### Selar checkout without webhooks
+### Selar checkout and admin review
 
-Before production, apply the export entitlement and checkout migration in
-`supabase/migrations` to the CartoMapper Supabase project. Keep existing
-`map_jobs` and ownership records.
+CartoMapper uses the existing map UUID and server-only `map_jobs` fields to track
+checkout requests, approvals, and distinct Selar order IDs. The product is
+[CartoMapper Online on Selar](https://selar.com/90w51y7970), priced at $3.99 USD.
+Use `https://cartomapper.online/editor/return?payment=success` as the product
+return URL if Selar offers it. The buyer can also reopen the map and choose
+**I’ve paid**. That sends the map to the approval queue.
 
-Add a one-time $2 USD digital product in Selar. The buyer can use a prefilled
-receipt alias unique to that map. Set `SELAR_RECEIPT_INBOX` to a dedicated mailbox
-that receives plus-addressed email and that the merchant verifier is authorized
-to read. Confirm that Selar preserves the full address and delivers its receipt
-there in a completed test order. If the mailbox mode is omitted, use an
-explicit CartoMapper Reference field and verify that it appears in a merchant
-sale record. Selar's documented checkout prefill covers the email field.
-Where the product supports a fixed return link, use
-`https://cartomapper.online/editor/return?payment=success` (or include that link in
-the digital product's delivery instructions). The return page restores the map ID
-from the same browser session; users can also reopen the map from My maps and
-check the payment there.
+The account `cmulenga672@gmail.com` can access `/admin` after authenticating with
+a recent Supabase email sign-in link. Deployment operators can alternatively pin
+the known, independently verified Supabase user UUID in `CMO_ADMIN_USER_ID`.
+The **Pending downloads** tab shows the checkout email and map ID. Confirm the
+settled sale in Selar and enter its unique transaction or order ID to approve.
+The buyer’s open editor checks for approval and starts the PDF and SVG download.
+The approved map can be edited and exported again without a new checkout.
 
-The CMO server pulls evidence from a merchant-controlled verifier over HTTPS.
-Configure `SELAR_CHECKOUT_URL`, `SELAR_PRODUCT_ID`, `SELAR_VERIFIER_URL`, and a
-secret `SELAR_VERIFIER_TOKEN` on Netlify only after the verifier is available.
-The verifier receives a bearer-authenticated POST with `reference`,
-`productId`, and `since` (the checkout creation time), plus `receiptEmail` in
-mailbox mode. It returns HTTP 202 or
-404 while waiting. For a settled matching order it returns:
+#### Optional automatic approval
+
+With a merchant-controlled verifier connected, the editor can check payment in
+the background. Configure `SELAR_VERIFIER_URL` and the server-only
+`SELAR_VERIFIER_TOKEN`. `SELAR_PRODUCT_ID` can override the public product slug
+if the merchant source identifies it differently. Set `SELAR_RECEIPT_INBOX` to
+a controlled plus-addressed mailbox if using per-map receipt aliases. Verify
+that Selar preserves the full alias and delivers a completed-order receipt
+before turning it on.
+
+The verifier receives a bearer-authenticated POST with `reference`, `productId`,
+`receiptEmail`, and `since`. It must independently verify the exact map or
+receipt alias, vendor, order ID, amount, currency, and settled status using a
+merchant-controlled source. While waiting, it returns HTTP 202 or 404. A
+confirmed response has this shape:
 
 ```json
 {
   "status": "paid",
-  "reference": "the exact CMO checkout UUID",
-  "productId": "the configured Selar product ID",
+  "reference": "the exact CartoMapper checkout UUID",
+  "productId": "the configured Selar product identifier",
   "orderReference": "the immutable Selar order identifier",
-  "amountMinor": 200,
+  "amountMinor": 399,
   "currency": "USD"
 }
 ```
 
-In mailbox mode the verifier must authenticate Selar as the sender and confirm
-that the full alias was the recipient. In reference mode it must use a trusted
-merchant-side source and confirm the exact checkout reference. In both modes
-it must check the product, order status, amount, currency and time independently
-of the browser. Do not expose the shared credential to the client. CMO uses a
-unique constraint on the provider order to prevent reuse. Keep production
-checkout off until you have verified a return, unlock, repeat download, and a
-mismatched receipt against a real seller record.
+Manual review remains available if automatic verification is delayed or absent.
 
 ---
 

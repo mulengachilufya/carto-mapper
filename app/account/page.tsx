@@ -5,6 +5,7 @@ import { Footer } from "@/components/site/Footer";
 import { MapList } from "@/components/account/MapList";
 import { DeleteAccount } from "@/components/account/DeleteAccount";
 import { accountsEnabled, getCurrentUser } from "@/lib/supabase/server";
+import { isAdminCandidate } from "@/lib/export/admin";
 import { listOwnJobs } from "@/lib/jobs";
 
 export const metadata = { title: "My maps · CartoMapper" };
@@ -44,6 +45,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
             >
               + Make a new map
             </Link>
+            {isAdminCandidate(user) && <Link href="/admin" className="underline">Admin</Link>}
             <form action="/auth/signout" method="post">
               <button className="inline-flex h-11 items-center rounded-full px-5 text-sm text-atlas-ink-2 hover:bg-atlas-card hover:text-atlas-ink">
                 Sign out

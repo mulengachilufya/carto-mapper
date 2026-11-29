@@ -11,3 +11,10 @@
 # If a build ever can't find the Next.js runtime, add the official plugin:
 # [[plugins]]
 #   package = "@netlify/plugin-nextjs"
+
+# CartoMapper publishes only from the production branch.
+[context.deploy-preview]
+  ignore = "exit 0"
+
+[context.branch-deploy]
+  ignore = "exit 0"

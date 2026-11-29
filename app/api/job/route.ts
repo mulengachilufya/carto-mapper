@@ -35,7 +35,7 @@ export async function PUT(req: Request) {
   const spec = parseMapSpec(body.spec);
   const saved = await getServiceSupabase()
     ?.from("map_jobs")
-    .update({ map_spec: spec, output_options: spec.furniture })
+    .update({ map_spec: spec })
     .eq("id", job.id)
     .eq("user_id", user!.id)
     .is("deleted_at", null)

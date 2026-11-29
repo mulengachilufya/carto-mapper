@@ -11,3 +11,7 @@ This version has breaking changes: APIs, conventions, and file structure may all
 - **No beige, cream or brownish-grey backgrounds.** Pages are white (`--paper`) with cool, faintly green greys (`--atlas-card`, `--line`); dark sections use the pine/night greens. The brand accents stay: forest green `#1f5c4d`, leather red `#8b2e26`, ochre `#c68a3a`. Water on maps stays blue.
 - **Maps for data never show rivers or terrain** unless someone asks for a physical/terrain map. Default look is Editorial; Night and Dots are the alternatives.
 - The brand is global: examples and copy should not default to Africa or any one region.
+
+# Releases
+
+Push verified CartoMapper changes to the production branch and verify the deployment at cartomapper.online. Skip Netlify Deploy Previews and branch deploys.

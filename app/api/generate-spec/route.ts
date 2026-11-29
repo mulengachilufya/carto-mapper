@@ -150,12 +150,10 @@ export async function POST(req: Request) {
           ? { columns: ["Country"], rows, rowCount: rows.length, roles: { nameField: "Country" } }
           : null,
       map_spec: spec,
-      status: "preview",
-      output_options: spec.furniture,
     };
     const result = existing
       ? await sb.from("map_jobs").update(fields).eq("id", existing.id).eq("user_id", user.id).is("deleted_at", null).select("id").single()
-      : await sb.from("map_jobs").insert({ ...fields, user_id: user.id }).select("id").single();
+      : await sb.from("map_jobs").insert({ ...fields, user_id: user.id, status: "preview", output_options: spec.furniture }).select("id").single();
     if (result.error || !result.data?.id) {
       console.error("map_jobs persistence failed:", result.error?.code);
       return NextResponse.json({ error: "Map could not be saved" }, { status: 503 });
