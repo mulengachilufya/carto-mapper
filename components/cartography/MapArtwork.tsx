@@ -1441,4 +1441,3 @@ function Legend({
     </g>
   );
 }
-
