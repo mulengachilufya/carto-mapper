@@ -187,11 +187,12 @@ export interface Props {
 type Rect = { x: number; y: number; w: number; h: number };
 type Corner = "tl" | "tr" | "bl" | "br";
 type Extent = [[number, number], [number, number]];
-type Sym = { cx: number; cy: number; r: number; fill: string; name: string | undefined };
+type SymbolMark = "filled" | "negative" | "zero";
+type Sym = { cx: number; cy: number; r: number; fill: string; name: string | undefined; tooltip?: string; mark: SymbolMark };
 
 type LegendModel = { title: string[]; w: number; h: number } & (
   | { kind: "classes"; rows: { color: string; label: string; muted?: boolean }[] }
-  | { kind: "sizes"; color: string; maxR: number; sizes: { r: number; label: string }[] }
+  | { kind: "sizes"; color: string; maxR: number; sizes: { r: number; label: string }[]; signs: { mark: SymbolMark; label: string }[] }
   | { kind: "symbols"; rowH: number; rows: { color: string; r: number; label: string }[] }
 );
 
@@ -370,11 +371,11 @@ export function buildMap(
 
   const proportional = spec.mapType === "proportional_symbol" || spec.mapType === "graduated_symbol";
   const categorical = spec.mapType === "categorical_point";
-  const maxV = Math.max(1e-9, ...rawPoints.map((p) => Math.abs(p.value)).filter(Number.isFinite));
+  const maxV = rawPoints.reduce((max, p) => Math.max(max, Math.abs(p.value)), 0);
   const maxR = spec.symbology.maxRadius * k;
-  const minR = Math.max(1.2, spec.symbology.minRadius * k);
-  // True proportional symbols: area ∝ value (r ∝ √v), floored so tiny values stay visible.
-  const rScale = scaleSqrt().domain([0, maxV]).range([0, maxR]);
+  // Circle area encodes the absolute value. A hollow ring explicitly marks zero.
+  const zeroRadius = 3 * k;
+  const rScale = scaleSqrt().domain([0, maxV || 1]).range([0, maxR]);
   const cats = categorical ? Array.from(new Set(rawPoints.map((p) => p.category || "Other"))) : [];
   const catColors = getPaletteColors(
     spec.symbology.paletteKind === "qualitative" ? spec.symbology.palette : "Dark2",
@@ -386,7 +387,9 @@ export function buildMap(
   const symbolFill = spec.symbology.paletteKind === "qualitative" ? seq[0] : T.glow ? seq[3] : seq[5];
   // The user's own sites must out-rank the reference towns on atlas styles.
   const pointR = spec.mapType === "dot" ? 2.6 * k : (spec.style === "minimal" ? 4.2 : 5.4) * k;
-  const radiusOf = (v: number) => (proportional ? Math.max(minR, rScale(Math.abs(v))) : pointR);
+  const radiusOf = (v: number) => proportional ? (v === 0 ? zeroRadius : rScale(Math.abs(v))) : pointR;
+  const markFor = (value: number): SymbolMark =>
+    proportional && value < 0 ? "negative" : proportional && value === 0 ? "zero" : "filled";
 
   // ── Legend content ──
   const legend = f.legend ? buildLegend() : null;
@@ -440,10 +443,18 @@ export function buildMap(
         const prev = sizes[sizes.length - 1];
         if (!prev || 2 * (prev.r - r) >= labelSize * 1.15) sizes.push({ r, label: formatNumber(v, spec.data.valueFormat) });
       }
-      const top = sizes[0]?.r ?? maxR;
+      const top = sizes[0]?.r ?? 0;
       const title = titleText("Value");
-      const labelW = Math.max(...sizes.map((s) => textW(s.label, labelSize)));
-      return { kind: "sizes", title, color: symbolFill, maxR: top, sizes, ...box(title, 2 * top + 10 * k + labelW, 2 * top) };
+      const hasNegative = rawPoints.some((p) => p.value < 0);
+      const signs: { mark: SymbolMark; label: string }[] = [];
+      if (hasNegative && rawPoints.some((p) => p.value > 0)) signs.push({ mark: "filled", label: "Positive" });
+      if (hasNegative) signs.push({ mark: "negative", label: "Negative" });
+      if (rawPoints.some((p) => p.value === 0)) signs.push({ mark: "zero", label: "Zero" });
+      const labelW = Math.max(0, ...sizes.map((s) => textW(s.label, labelSize)));
+      const signW = Math.max(0, ...signs.map((sign) => 17 * k + textW(sign.label, labelSize)));
+      const h = sizes.length ? 2 * top + (signs.length ? 7 * k : 0) : 0;
+      return { kind: "sizes", title, color: symbolFill, maxR: top, sizes, signs,
+        ...box(title, Math.max(signW, 2 * top + 10 * k + labelW), h + signs.length * 16 * k) };
     }
 
     const r = Math.max(pointR, 3.5 * k);
@@ -548,6 +559,8 @@ export function buildMap(
           r: radiusOf(p.value),
           fill: categorical ? colorForCat(p.category) : symbolFill,
           name: p.name,
+          mark: markFor(p.value),
+          tooltip: proportional ? [p.name, formatNumber(p.value, spec.data.valueFormat)].filter(Boolean).join(" · ") : p.name,
         };
       })
       .filter((s): s is Sym => s !== null)
@@ -1179,12 +1192,13 @@ export function MapArtwork({
             cx={s.cx}
             cy={s.cy}
             r={s.r}
-            fill={s.fill}
+            fill={s.mark === "filled" ? s.fill : "none"}
             fillOpacity={s.r > 6 * k ? 0.78 : 0.95}
-            stroke={T.symbolStroke ?? THEME.symbolStroke}
+            stroke={s.mark === "filled" ? T.symbolStroke ?? THEME.symbolStroke : c.ink}
+            strokeDasharray={s.mark === "negative" ? `${2.5 * k} ${1.5 * k}` : undefined}
             strokeWidth={(m.style === "minimal" ? 0.7 : T.glow ? 0.6 : 1.4) * k}
           >
-            {s.name && <title>{s.name}</title>}
+            {s.tooltip && <title>{s.tooltip}</title>}
           </circle>
         ))}
         </g>
@@ -1428,6 +1442,15 @@ function Legend({
             })}
           </g>
         )}
+        {model.kind === "sizes" && model.signs.map((item, i) => {
+          const y = top + (model.sizes.length ? 2 * model.maxR + 7 * k : 0) + (i * 16 + 6) * k;
+          return <g key={item.mark}>
+            <circle cx={pad + 5 * k} cy={y} r={(item.mark === "zero" ? 3 : 4.5) * k}
+              fill={item.mark === "filled" ? model.color : "none"} stroke={c.ink}
+              strokeDasharray={item.mark === "negative" ? `${2.5 * k} ${1.5 * k}` : undefined} strokeWidth={1.1 * k} />
+            <text x={pad + 17 * k} y={y + 4 * k} fill={c.ink}>{item.label}</text>
+          </g>;
+        })}
         {model.kind === "symbols" &&
           model.rows.map((r, i) => (
             <g key={i} transform={`translate(${pad},${top + i * model.rowH})`}>

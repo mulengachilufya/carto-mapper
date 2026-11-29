@@ -41,7 +41,7 @@ export function Free() {
               <span className="ml-2 text-2xl font-normal text-atlas-ink-2">USD per map</span>
             </p>
             <p className="mt-6 leading-relaxed text-atlas-ink-2">
-              Get watermark-free PDF and SVG files for one map. Future edits and re-downloads for that map are included.
+              Get watermark-free PDF, PNG, JPEG and SVG files for one map. Future edits and re-downloads for that map are included.
             </p>
             <Link
               href="/signup"

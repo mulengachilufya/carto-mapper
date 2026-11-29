@@ -20,7 +20,7 @@ const STEPS = [
   {
     gate: "Yours",
     title: "Download print-ready files",
-    body: "A vector PDF at A4 or Letter for print and an SVG for your designer. One $3.99 purchase unlocks both files for that map. Every map is saved to your account to open and download again.",
+    body: "Export a vector PDF for print, an SVG for editing, or a PNG or JPEG image at 150 or 300 DPI. One $3.99 purchase unlocks all formats for that map. Every map is saved to your account to open and download again.",
   },
 ];
 

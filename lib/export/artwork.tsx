@@ -104,6 +104,10 @@ export async function artwork(spec: MapSpec, data: Row[], preview: boolean): Pro
   const svg = renderToStaticMarkup(<MapArtwork spec={safeSpec} model={model} images={images} width={width} height={height} />);
   if (!preview) return { svg, width, height, fonts };
   const mark = `<text x="${width / 2}" y="${height / 2}" transform="rotate(-28 ${width / 2} ${height / 2})" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="${Math.round(width / 13)}" fill="#182d27" stroke="#ffffff" stroke-width="0.6" opacity="0.26">CartoMapper Preview</text>`;
+  return rasterize(svg.replace(/<\/svg>$/, `${mark}</svg>`), Math.round(width * 1.4), fonts, spec.typography.text);
+}
+
+export async function rasterize(svg: string, pixelWidth: number, fonts: ArtworkFont[], defaultFontFamily: string) {
   const fontDir = fonts.length ? await mkdtemp(join(tmpdir(), "cartomapper-fonts-")) : null;
   try {
     const fontFiles = fontDir ? await Promise.all(fonts.map(async ({ bytes }, i) => {
@@ -111,9 +115,9 @@ export async function artwork(spec: MapSpec, data: Row[], preview: boolean): Pro
       await writeFile(file, bytes);
       return file;
     })) : [];
-    return new Resvg(svg.replace(/<\/svg>$/, `${mark}</svg>`), {
-      fitTo: { mode: "width", value: Math.round(width * 1.4) },
-      font: { fontFiles, defaultFontFamily: spec.typography.text },
+    return new Resvg(svg, {
+      fitTo: { mode: "width", value: pixelWidth },
+      font: { fontFiles, defaultFontFamily },
     }).render().asPng();
   } finally {
     if (fontDir) await rm(fontDir, { recursive: true, force: true });

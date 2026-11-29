@@ -1,7 +1,7 @@
 # CartoMapper — setup guide
 
 Creating, editing, and previewing maps is free. Each saved map uses its existing
-`map_jobs.id` UUID. A single $3.99 USD purchase unlocks high-resolution PDF and SVG
+`map_jobs.id` UUID. A single $3.99 USD purchase unlocks PDF, SVG, PNG and JPEG
 exports on that UUID, including later edits and re-downloads.
 
 ---

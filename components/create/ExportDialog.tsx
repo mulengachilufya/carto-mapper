@@ -18,6 +18,7 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
   const [started, setStarted] = useState(false);
   const [receiptMode, setReceiptMode] = useState(false);
   const [working, setWorking] = useState(false);
+  const [dpi, setDpi] = useState("300");
   const [attempt, setAttempt] = useState(0);
   const downloaded = useRef(false);
   const returnSubmitted = useRef(false);
@@ -121,10 +122,30 @@ export function ExportDialog({ mapId, returningFromPayment, children, onClose }:
       <div className="my-4 overflow-hidden rounded-lg border border-line">{children}</div>
       <p className="text-sm text-muted">Includes unlimited edits &amp; re-downloads for this map.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        {status === "paid" ? <Button href={download}>Download PDF &amp; SVG</Button> : status === "unpaid" && (
+        {status === "paid" ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button href={`${download}?format=pdf`}>PDF</Button>
+              <Button variant="secondary" href={`${download}?format=svg`}>SVG</Button>
+              <Button variant="ghost" href={download}>PDF &amp; SVG ZIP</Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-sm text-muted">
+                Image resolution
+                <select value={dpi} onChange={(event) => setDpi(event.target.value)}
+                  className="ml-2 rounded-md border border-line bg-paper px-2 py-2 text-ink">
+                  <option value="300">300 DPI</option>
+                  <option value="150">150 DPI</option>
+                </select>
+              </label>
+              <Button variant="secondary" href={`${download}?format=png&dpi=${dpi}`}>PNG</Button>
+              <Button variant="secondary" href={`${download}?format=jpeg&dpi=${dpi}`}>JPEG</Button>
+            </div>
+          </div>
+        ) : status === "unpaid" && (
           <>
             <Button onClick={() => act("checkout")} disabled={working}>
-              Download High-Res Vector (PDF &amp; SVG) for {EXPORT_PRICE}
+              Unlock PDF, SVG, PNG &amp; JPEG for {EXPORT_PRICE}
             </Button>
             {started && <Button variant="secondary" onClick={() => act("request")} disabled={working}>I’ve paid</Button>}
           </>

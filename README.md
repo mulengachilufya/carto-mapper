@@ -1,7 +1,7 @@
 # CartoMapper
 
 Generate **publication-quality, print-ready cartographic maps** (300 DPI PDF) from your
-data in about a minute. Editing and preview are free, and vector exports cost $3.99 USD per map. The whole point: every output looks like a
+data in about a minute. Editing and preview are free, and PDF, PNG, JPEG and SVG exports cost $3.99 USD per map. The whole point: every output looks like a
 professional human cartographer made it, not AI clip-art.
 
 > New here? Read **[SETUP.md](SETUP.md)** to run it and go live, and **[PROGRESS.md](PROGRESS.md)**
@@ -23,7 +23,7 @@ spec uses the built-in cartographic rules engine). Accounts, saved projects, and
 
 Pick an industry → answer 5 quick questions (+ optional plain-English "vibe") → upload a
 CSV/Excel, paste a table, or generate a sample → preview a live map → tweak the furniture →
-unlock print-ready PDF and SVG exports, saved to "My maps".
+unlock PDF, SVG, PNG and JPEG exports, saved to "My maps".
 
 ## Tech
 
