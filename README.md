@@ -1,7 +1,7 @@
 # CartoMapper
 
 Generate **publication-quality, print-ready cartographic maps** (300 DPI PDF) from your
-data in about a minute — free for everyone (sign up, then up to 10 new maps a day). The whole point: every output looks like a
+data in about a minute. Editing and preview are free, and vector exports cost $2 USD per map. The whole point: every output looks like a
 professional human cartographer made it, not AI clip-art.
 
 > New here? Read **[SETUP.md](SETUP.md)** to run it and go live, and **[PROGRESS.md](PROGRESS.md)**
@@ -15,8 +15,7 @@ npm run dev
 ```
 
 Open http://localhost:3000. The create flow and map preview work with **no keys** (the map
-spec uses the built-in cartographic rules engine). Accounts, saving, the daily limit and
-the AI cartographer need keys — see [SETUP.md](SETUP.md).
+spec uses the built-in cartographic rules engine). Accounts, saved projects, and the AI cartographer need keys — see [SETUP.md](SETUP.md).
 
 `sample-map.pdf` in this folder is a real export from the engine — open it to see the output.
 
@@ -24,7 +23,7 @@ the AI cartographer need keys — see [SETUP.md](SETUP.md).
 
 Pick an industry → answer 5 quick questions (+ optional plain-English "vibe") → upload a
 CSV/Excel, paste a table, or generate a sample → preview a live map → tweak the furniture →
-download a print-ready PDF and SVG, saved to "My maps".
+unlock print-ready PDF and SVG exports, saved to "My maps".
 
 ## Tech
 

@@ -15,6 +15,9 @@ export async function GET(req: Request) {
   return NextResponse.json({
     spec,
     data: job.uploaded_data?.rows ?? [],
+    table: job.uploaded_data,
+    prompt: job.vibe_prompt,
+    mapId: job.id,
     title: spec?.title ?? "Your map",
     jobId: job.id,
   });
@@ -30,17 +33,19 @@ export async function PUT(req: Request) {
   const job = user && body.jobId ? await getOwnJob(body.jobId, user.id) : null;
   if (!job || !body.spec) return NextResponse.json({ ok: false }, { status: 404 });
   const spec = parseMapSpec(body.spec);
-  await getServiceSupabase()
+  const saved = await getServiceSupabase()
     ?.from("map_jobs")
-    .update({ map_spec: spec, output_options: spec.furniture, delivered_at: new Date().toISOString() })
+    .update({ map_spec: spec, output_options: spec.furniture })
     .eq("id", job.id)
-    .eq("user_id", user!.id);
-  return NextResponse.json({ ok: true });
+    .eq("user_id", user!.id)
+    .is("deleted_at", null)
+    .select("id")
+    .single();
+  return saved?.data ? NextResponse.json({ ok: true }) : NextResponse.json({ ok: false }, { status: 503 });
 }
 
 /**
- * Remove one of the user's maps from their account. A soft delete: the row still
- * counts toward today's limit, so deleting can't be used to make more maps.
+ * Move one of the user's maps out of their active account list.
  */
 export async function DELETE(req: Request) {
   const user = await getCurrentUser();

@@ -20,7 +20,7 @@ const STEPS = [
   {
     gate: "Yours",
     title: "Download print-ready files",
-    body: "A vector PDF at A4 or Letter for print and an SVG for your designer. No watermark, no charge. Every map is saved to your account to open and download again.",
+    body: "A vector PDF at A4 or Letter for print and an SVG for your designer. One $2 purchase unlocks both files for that map. Every map is saved to your account to open and download again.",
   },
 ];
 
@@ -46,7 +46,7 @@ export function HowItWorks() {
                 From a sentence to a <em className="font-normal text-atlas-sage">printed plate.</em>
               </>
             }
-            sub="Free from the first sentence to the final PDF. Sign up once, then make up to ten maps a day."
+            sub="Create, edit, and preview for free. Export a map whenever you are ready."
           />
           <div className="photo plate mt-10 hidden aspect-[3/4] max-w-sm -rotate-1 lg:block">
             <Image src="/media/figure-06.jpg" alt="An old framed map on a wall, crossed by window light" fill sizes="384px" className="object-cover p-[10px]" />

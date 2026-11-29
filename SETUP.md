@@ -1,8 +1,8 @@
 # CartoMapper — setup guide
 
-CartoMapper is **free**. People sign up (like Lenga Maps: name, country, what they do,
-email, password) and can make **up to 10 new maps in any 24 hours**. Changing a map and
-downloading it again never count. There is no payment, premium tier or watermark.
+Creating, editing, and previewing maps is free. Each saved map uses its existing
+`map_jobs.id` UUID. A single $2 USD purchase unlocks high-resolution PDF and SVG
+exports on that UUID, including later edits and re-downloads.
 
 ---
 
@@ -14,7 +14,7 @@ npm run dev
 ```
 
 Open http://localhost:3000. Without Supabase keys the site runs **open**: no sign-in, no
-saving, no daily limit, and the map designer uses the built-in rules engine unless
+saved projects or checkout, and the map designer uses the built-in rules engine unless
 `ANTHROPIC_API_KEY` is set. Add the keys below to try accounts locally (`.env.local`).
 
 ---
@@ -24,13 +24,13 @@ saving, no daily limit, and the map designer uses the built-in rules engine unle
 | Service | Why | Needed to launch? |
 |---|---|---|
 | [Netlify](https://netlify.com) | hosting | **Yes** |
-| [Supabase](https://supabase.com) | accounts, saved maps, the daily limit | **Yes** — a **new** project for CartoMapper, not the Lenga Maps one |
+| [Supabase](https://supabase.com) | accounts, saved maps, and export entitlements | **Yes** — a **new** project for CartoMapper, not the Lenga Maps one |
 | [Anthropic](https://console.anthropic.com) | the AI cartographer | Recommended (the rules engine works without it) |
 | [Resend](https://resend.com) | the welcome email | Recommended (sign-up works without it) |
 
 ---
 
-## 3. Supabase (accounts + the 10-maps-a-day limit)
+## 3. Supabase (accounts and saved maps)
 
 1. Create a new Supabase project for CartoMapper.
 2. **SQL editor** → paste and run `supabase/schema.sql`. It creates `profiles` (filled from
@@ -59,12 +59,48 @@ then **API Keys → Create** and set `RESEND_API_KEY` in Netlify. The sender def
 `CartoMapper <hello@cartomapper.online>` (override with `RESEND_FROM`). Without the key,
 sign-up still works; the welcome email is just skipped.
 
-**How the limit works** (`lib/quota.ts`, `app/api/generate-spec/route.ts`): every new map
-is a row in `map_jobs`; before the map designer runs, the server counts the user's rows from
-the last 24 hours and refuses the 11th with a friendly message saying when the next slot
-frees up. Changes to a map update its row (up to 20 per map) and don't count; removing a
-map from "My maps" is a soft delete, so it still counts. Sign-in is checked on the server
-with Supabase Auth on every request — the limit can't be bypassed from the browser.
+### Selar checkout without webhooks
+
+Before production, apply the export entitlement and checkout migration in
+`supabase/migrations` to the CartoMapper Supabase project. Keep existing
+`map_jobs` and ownership records.
+
+Add a one-time $2 USD digital product in Selar. The buyer needs to be able to add
+the CartoMapper Reference to their checkout, and the same reference must be present
+in an independently obtained settled-order record. Verify this with a real test
+order. A seller sale notification is a candidate source, subject to validating
+its actual fields and authenticating the mail. Selar's documented prefill covers
+the buyer's email; arbitrary query parameters cannot be relied on to return the
+reference. Where the product supports a fixed return link, use
+`https://cartomapper.online/editor/return?payment=success` (or include that link in
+the digital product's delivery instructions). The return page restores the map ID
+from the same browser session; users can also reopen the map from My maps and
+check the payment there.
+
+The CMO server pulls evidence from a merchant-controlled verifier over HTTPS.
+Configure `SELAR_CHECKOUT_URL`, `SELAR_PRODUCT_ID`, `SELAR_VERIFIER_URL`, and a
+secret `SELAR_VERIFIER_TOKEN` on Netlify only after the verifier is available.
+The verifier receives a bearer-authenticated POST with `reference`,
+`productId`, and `since` (the checkout creation time). It returns HTTP 202 or
+404 while waiting. For a settled matching order it returns:
+
+```json
+{
+  "status": "paid",
+  "reference": "the exact CMO checkout UUID",
+  "productId": "the configured Selar product ID",
+  "orderReference": "the immutable Selar order identifier",
+  "amountMinor": 200,
+  "currency": "USD"
+}
+```
+
+The verifier must use a trusted merchant-side source and verify the exact
+checkout reference, product, order status, amount, and currency independently
+of the browser. Do not expose the shared credential to the client. CMO uses a
+unique constraint on the provider order to prevent reuse. Keep production
+checkout off until you have verified a return, unlock, repeat download, and a
+mismatched receipt against a real seller record.
 
 ---
 

@@ -7,7 +7,6 @@
  */
 import type { User } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import { DAILY_MAP_LIMIT } from "@/lib/quota-rules";
 
 const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || "https://cartomapper.online").replace(/\/$/, "");
 const FROM = process.env.RESEND_FROM || "CartoMapper <hello@cartomapper.online>";
@@ -50,7 +49,7 @@ Welcome to CartoMapper. Your account is ready.
 
 Describe the map you need in a sentence, add whatever data you have (a spreadsheet, a report, a list of places), and CartoMapper draws it in under three minutes, with a clear title, labels and a legend that means something.
 
-It's free. You can make up to ${DAILY_MAP_LIMIT} new maps a day, change them as often as you like, and download print-ready PDF and SVG files with no watermark. Every map is saved to My maps.
+Create, edit, and preview as many maps as you like for free. Pay $2 USD once per map to unlock watermark-free PDF and SVG exports. Every map is saved to My maps.
 
 Make your first map: ${cta}
 
@@ -58,7 +57,7 @@ Happy mapping,
 The CartoMapper team`;
 
   const html = `<!doctype html><html><body style="margin:0;background:#ffffff;font-family:Georgia,'Times New Roman',serif;">
-<div style="display:none;max-height:0;overflow:hidden;">Your account is ready. Make up to ${DAILY_MAP_LIMIT} maps a day, free.</div>
+<div style="display:none;max-height:0;overflow:hidden;">Your account is ready. Create and edit maps for free.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;padding:32px 12px;">
 <tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #dfe5e2;">
@@ -72,8 +71,8 @@ The CartoMapper team`;
       CartoMapper draws it in under three minutes, with a clear title, labels and a legend that means something.
     </p>
     <p style="margin:0 0 22px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.7;color:#46504c;">
-      It's <strong style="color:#111614;">free</strong>. Make up to <strong style="color:#111614;">${DAILY_MAP_LIMIT} new maps a day</strong>,
-      change them as often as you like, and download print-ready PDF and SVG files with no watermark.
+      Create, edit, and preview maps for free. Pay <strong style="color:#111614;">$2 USD per map</strong>
+      to unlock watermark-free PDF and SVG exports.
     </p>
     <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#8b2e26;border-radius:999px;">
       <a href="${cta}" style="display:inline-block;padding:13px 28px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;">Make your first map</a>

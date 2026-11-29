@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { useCountries } from "@/components/cartography/useCountries";
 import { Stepper } from "./Stepper";
 import { BriefStep, type ContextFile } from "./BriefStep";
@@ -12,7 +12,6 @@ import { PreviewStep } from "./PreviewStep";
 import type { ParsedTable, ColumnRoles } from "@/lib/data/parse";
 import type { MapSpec, GeoLevel } from "@/lib/mapspec/schema";
 import { resolvePlaces, type Resolution } from "@/lib/data/resolve";
-import type { Usage } from "@/lib/quota";
 import { readBrief } from "@/lib/engine/brief";
 import { Button } from "@/components/ui/Button";
 
@@ -70,26 +69,9 @@ export function CreateWizard() {
   const [spec, setSpec] = useState<MapSpec | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
-  const [revisionsUsed, setRevisionsUsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  // Today's free maps, from the server (null when accounts are off).
-  const [usage, setUsage] = useState<Usage | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/me")
-      .then((r) => r.json())
-      .then((m: { usage?: Usage | null }) => alive && setUsage(m.usage ?? null))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const atLimit = Boolean(usage && usage.remaining <= 0 && !jobId);
-
   const recommended = recommendType(roles, prompt, resolution);
-  const rows = table?.rows ?? sample?.table.rows ?? [];
+  const rows = useMemo(() => table?.rows ?? sample?.table.rows ?? [], [table, sample]);
   const geography: { level: GeoLevel; region?: string } | undefined = resolution
     ? { level: resolution.level, region: resolution.region }
     : undefined;
@@ -118,20 +100,14 @@ export function CreateWizard() {
             logoDataUrl: brand.logoDataUrl || undefined,
             notes: brand.notes || undefined,
           },
-          jobId,
+          mapId: jobId,
           previousSpec: opts?.previousSpec,
           revisionRequest: opts?.revisionRequest,
-          revisionCount: opts?.revisionRequest ? revisionsUsed + 1 : revisionsUsed,
         }),
       });
       const json = await res.json().catch(() => ({}));
-      if (json.usage) setUsage(json.usage as Usage);
       if (res.status === 401) {
         window.location.assign(`/signup?next=${encodeURIComponent("/create")}`);
-        return;
-      }
-      if (res.status === 429) {
-        setError(String(json.message ?? "You've reached today's limit."));
         return;
       }
       if (res.status === 422) {
@@ -150,37 +126,12 @@ export function CreateWizard() {
         setSample(s2);
       }
       setSpec(next);
-      setJobId(json.jobId ?? jobId ?? null);
-      if (opts?.revisionRequest) setRevisionsUsed((n) => n + 1);
+      setJobId(json.mapId ?? null);
       setStep(3);
     } catch {
       setError("Something went wrong designing the map. Please try again.");
     } finally {
       setGenerating(false);
-    }
-  }
-
-  function stash() {
-    if (!spec) return;
-    try {
-      sessionStorage.setItem(
-        "cartomapper:lastMap",
-        JSON.stringify({ spec, data: rows, title: spec.title, jobId }),
-      );
-    } catch {
-      /* ignore */
-    }
-  }
-
-  /** Downloaded: keep the saved copy identical to the file (style, elements, page). */
-  function handleDownloaded() {
-    stash();
-    if (spec && jobId) {
-      fetch("/api/job", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jobId, spec }),
-      }).catch(() => {});
     }
   }
 
@@ -234,25 +185,6 @@ export function CreateWizard() {
   return (
     <div>
       <Stepper step={step} />
-
-      {usage && (
-        <p className="mx-auto mt-5 flex max-w-2xl items-center justify-center gap-2 text-center text-sm text-muted">
-          <span className="tabular-nums text-xs">
-            {usage.used}/{usage.limit}
-          </span>
-          free maps used today · changes and downloads don&apos;t count ·{" "}
-          <a href="/account" className="underline hover:text-ink">
-            My maps
-          </a>
-        </p>
-      )}
-
-      {atLimit && !error && (
-        <p className="mx-auto mt-5 max-w-2xl rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
-          You&apos;ve made your {usage?.limit} free maps for today. A new one frees up 24 hours after each map. Meanwhile you
-          can open, change and download the maps you&apos;ve made from <a href="/account" className="underline">My maps</a>.
-        </p>
-      )}
 
       {error && (
         <p className="mx-auto mt-5 max-w-2xl rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
@@ -336,10 +268,8 @@ export function CreateWizard() {
             setSpec={setSpec}
             onRevise={(text) => generate({ previousSpec: spec, revisionRequest: text })}
             onBack={() => setStep(2)}
-            onDownloaded={handleDownloaded}
-            revisionsUsed={revisionsUsed}
             busy={generating}
-            saved={Boolean(jobId)}
+            mapId={jobId}
           />
         )}
       </div>

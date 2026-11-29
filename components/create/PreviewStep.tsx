@@ -1,16 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FeatureCollection } from "geojson";
 import { Button } from "@/components/ui/Button";
 import { LOOKS } from "./looks";
 import { FontPicker } from "./FontPicker";
-import { CartoMap } from "@/components/cartography/CartoMap";
+import { ExportDialog } from "./ExportDialog";
 import { useSubdivisions } from "@/components/cartography/useSubdivisions";
 import { chooseJoin, joinValues } from "@/lib/cartography/join";
-import { exportSvgToPdf, pagePt } from "@/lib/pdf-client";
-import { downloadSvgFile } from "@/lib/svg-download";
-import { CHANGES_PER_MAP } from "@/lib/quota-rules";
 import { parseMapSpec, type Decision, type MapSpec, type Furniture } from "@/lib/mapspec/schema";
 import type { Row } from "@/lib/data/parse";
 
@@ -21,12 +18,9 @@ interface Props {
   setSpec: (spec: MapSpec) => void;
   onRevise: (text: string) => void;
   onBack: () => void;
-  /** Called when the user downloads, so the saved copy matches what they took. */
-  onDownloaded: () => void;
-  revisionsUsed: number;
+  mapId: string | null;
+  returningFromPayment?: boolean;
   busy: boolean;
-  /** Saved to the user's account (false when accounts are off). */
-  saved: boolean;
 }
 
 const FURNITURE_TOGGLES: { key: keyof Furniture; label: string }[] = [
@@ -42,15 +36,64 @@ const FURNITURE_TOGGLES: { key: keyof Furniture; label: string }[] = [
 
 const STYLES = LOOKS;
 
-export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, onDownloaded, revisionsUsed, busy, saved }: Props) {
-  const exportRef = useRef<HTMLDivElement>(null);
+export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId, returningFromPayment, busy }: Props) {
   const [revision, setRevision] = useState("");
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState(Boolean(returningFromPayment));
+  const [preview, setPreview] = useState<{ spec: MapSpec; url: string } | null>(null);
+  const [failed, setFailed] = useState<MapSpec | null>(null);
+  const saveQueue = useRef(Promise.resolve());
+  const inserted = useRef(spec);
 
-  const landscape = spec.page.orientation === "landscape";
-  const W = landscape ? 880 : 620;
-  const H = Math.round(landscape ? W / Math.SQRT2 : W * Math.SQRT2);
-  const pdf = pagePt(spec.page);
+  useEffect(() => {
+    let active = true;
+    let image: string | null = null;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        if (mapId && inserted.current !== spec) {
+          const save = saveQueue.current.catch(() => {}).then(async () => {
+            const saved = await fetch("/api/job", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jobId: mapId, spec }),
+            });
+            if (!saved.ok) throw new Error("Map could not be saved");
+            inserted.current = spec;
+          });
+          saveQueue.current = save;
+          await save;
+        }
+        if (!active) return;
+        const response = mapId
+          ? await fetch(`/api/maps/${mapId}/preview`, { cache: "no-store", signal: controller.signal })
+          : await fetch("/api/maps/preview", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ spec, rows: data }), signal: controller.signal,
+            });
+        if (!response.ok) throw new Error("Preview could not be rendered");
+        const blob = await response.blob();
+        if (!active) return;
+        image = URL.createObjectURL(blob);
+        setPreview({ spec, url: image });
+        setFailed(null);
+      } catch {
+        if (active) setFailed(spec);
+      }
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+      if (image) URL.revokeObjectURL(image);
+    };
+  }, [data, mapId, spec]);
+
+  const previewUrl = preview?.spec === spec ? preview.url : null;
+  const previewImage = previewUrl
+    ? <img src={previewUrl} alt="Watermarked preview of your map" className="h-auto w-full" /> // eslint-disable-line @next/next/no-img-element
+    : <p className="grid aspect-[3/2] place-items-center bg-paper-2 px-4 text-center text-sm text-muted" role="status">
+        {failed === spec ? "The map preview could not be loaded. Try a different setting or reopen your map." : "Rendering your preview…"}
+      </p>;
 
   const subdivisions = useSubdivisions(spec, geo);
 
@@ -73,27 +116,6 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, onDown
   const setPage = (patch: Partial<MapSpec["page"]>) =>
     setSpec(parseMapSpec({ ...spec, page: { ...spec.page, ...patch } }));
 
-  const downloadSvg = () => {
-    const svg = exportRef.current?.querySelector("svg");
-    if (!svg) return;
-    downloadSvgFile(svg as SVGSVGElement, spec.title);
-    onDownloaded();
-  };
-
-  const exportPdf = async () => {
-    const svg = exportRef.current?.querySelector("svg");
-    if (!svg) return;
-    setExporting(true);
-    try {
-      await exportSvgToPdf(svg as SVGSVGElement, spec.page, slug(spec.title), [spec.typography.title, spec.typography.text]);
-      onDownloaded();
-    } catch {
-      /* ignore */
-    } finally {
-      setExporting(false);
-    }
-  };
-
   const applyRevision = () => {
     if (revision.trim()) {
       onRevise(revision.trim());
@@ -104,17 +126,13 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, onDown
   return (
     <div>
       <h2 className="display text-4xl font-semibold text-ink">Your map</h2>
-      <p className="mt-1.5 text-muted">Toggle elements, tweak the page, or ask for a change. Looks good? Download the print-ready PDF. It&apos;s free.</p>
+      <p className="mt-1.5 text-muted">Edit and preview your map for free. Unlock the high-resolution exports for this map when it is ready.</p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_300px]">
         {/* Map */}
         <div>
           <div className="overflow-hidden rounded-xl border border-line bg-paper shadow-sm">
-            {geo ? (
-              <CartoMap spec={spec} data={data} geo={geo} subdivisions={subdivisions} width={W} height={H} className="h-auto w-full" />
-            ) : (
-              <div className="aspect-[3/2] w-full animate-pulse bg-paper-2" />
-            )}
+            {previewImage}
           </div>
           {spec.decisions?.length ? (
             <DecisionLog decisions={spec.decisions} />
@@ -217,9 +235,6 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, onDown
               className="w-full resize-none rounded-lg border border-line bg-paper p-2.5 text-sm outline-none focus:border-accent focus:ring-1 focus:ring-accent"
             />
             <div className="mt-2 flex items-center justify-between">
-              <span className="text-xs text-muted">
-                {revisionsUsed === 0 ? `Up to ${CHANGES_PER_MAP} changes per map` : `${revisionsUsed} of ${CHANGES_PER_MAP} changes used`}
-              </span>
               <Button variant="secondary" size="sm" onClick={applyRevision} disabled={busy || !revision.trim()}>
                 {busy ? "Working…" : "Apply"}
               </Button>
@@ -230,30 +245,12 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, onDown
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
         <Button onClick={onBack} variant="ghost">← Back</Button>
-        <div className="flex flex-col items-end gap-1.5">
-          <div className="flex items-center gap-3">
-            <Button onClick={downloadSvg} variant="secondary" disabled={!geo}>
-              SVG for designers
-            </Button>
-            <Button onClick={exportPdf} size="lg" disabled={busy || exporting || !geo}>
-              {exporting ? "Preparing PDF…" : "Download PDF"}
-            </Button>
-          </div>
-          <span className="text-xs text-muted">
-            Vector PDF for print{saved ? " · saved to My maps" : ""}
-          </span>
-        </div>
+        <Button onClick={() => setExporting(true)} disabled={busy || !mapId || !previewUrl}>Preview / Export</Button>
       </div>
-
-      {/* Hidden, print-font copy used only for client-side PDF export */}
-      {geo && (
-        <div
-          ref={exportRef}
-          aria-hidden
-          style={{ position: "fixed", left: -99999, top: 0, opacity: 0, pointerEvents: "none" }}
-        >
-          <CartoMap spec={spec} data={data} geo={geo} subdivisions={subdivisions} width={pdf.w} height={pdf.h} forPdf />
-        </div>
+      {mapId && exporting && (
+        <ExportDialog mapId={mapId} returningFromPayment={returningFromPayment} onClose={() => setExporting(false)}>
+          {previewImage}
+        </ExportDialog>
       )}
     </div>
   );
@@ -342,8 +339,4 @@ function Segmented({
       ))}
     </div>
   );
-}
-
-function slug(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cartomapper-map";
 }

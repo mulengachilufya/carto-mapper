@@ -21,8 +21,8 @@ export function getServiceSupabase(): SupabaseClient | null {
 
 /**
  * Accounts are on when Supabase is fully configured: the anon key signs people in,
- * the service key saves their maps and counts them against the daily limit. Without
- * it (local development) the site runs open, no sign-in, no saving, no limit.
+ * the service key saves their maps. Without
+ * it (local development) the site runs open, no sign-in or saved projects.
  */
 export function accountsEnabled(): boolean {
   return Boolean(

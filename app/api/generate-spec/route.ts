@@ -7,7 +7,6 @@ import { parseMapSpec, MAP_TYPES, MAP_STYLES, GEO_LEVELS, type Decision, type Ma
 import { paletteKind, PALETTES_BY_KIND } from "@/lib/cartography/palettes";
 import { accountsEnabled, getCurrentUser, getServiceSupabase } from "@/lib/supabase/server";
 import { getOwnJob, type JobRow } from "@/lib/jobs";
-import { CHANGES_PER_MAP, DAILY_MAP_LIMIT, getUsage, type Usage } from "@/lib/quota";
 
 export const runtime = "nodejs";
 // The AI designer answers within ~22 s (then falls back to the rules engine).
@@ -21,24 +20,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  // Gate first, before any AI time is spent: signed in, and within today's limit
-  // (a new map) or this map's changes (a revision of a map the user owns).
   const accounts = accountsEnabled();
   const user = accounts ? await getCurrentUser() : null;
   if (accounts && !user) {
     return NextResponse.json({ error: "signin", message: "Sign in to make maps." }, { status: 401 });
   }
-  const existing: JobRow | null = user && body.jobId ? await getOwnJob(String(body.jobId), user.id) : null;
-  let usage: Usage | null = user ? await getUsage(user.id) : null;
-  if (existing && existing.revision_count >= CHANGES_PER_MAP) {
-    return NextResponse.json(
-      { error: "changes", message: `This map has had its ${CHANGES_PER_MAP} changes. Start a new map to keep going.`, usage },
-      { status: 429 },
-    );
-  }
-  if (user && !existing && usage && usage.remaining <= 0) {
-    return NextResponse.json({ error: "limit", message: limitMessage(usage), usage }, { status: 429 });
-  }
+  const mapId = typeof body.mapId === "string" ? body.mapId : typeof body.jobId === "string" ? body.jobId : null;
+  const existing: JobRow | null = user && mapId ? await getOwnJob(mapId, user.id) : null;
+  if (user && mapId && !existing) return NextResponse.json({ error: "Map not found" }, { status: 404 });
 
   const input: GenerateInput = {
     industry: String(body.industry ?? "custom"),
@@ -146,79 +135,35 @@ export async function POST(req: Request) {
   // Rows implied by the brief itself ("where we work: Kenya, Uganda, Tanzania").
   const rows = !input.table?.rows.length ? run.plan.rows ?? null : null;
 
-  // Save the map to the user's account. A change to a map they own updates it; anything
-  // else is a new map, which counts toward today's limit.
-  let jobId: string | null = existing?.id ?? null;
+  // Both first drafts and revisions persist before the response. Payment belongs to the UUID.
+  let savedId = existing?.id ?? null;
   const sb = getServiceSupabase();
   if (user && sb) {
-    try {
-      if (existing) {
-        await sb
-          .from("map_jobs")
-          .update({ map_spec: spec, output_options: spec.furniture, revision_count: existing.revision_count + 1 })
-          .eq("id", existing.id)
-          .eq("user_id", user.id);
-      } else {
-        const { data } = await sb
-          .from("map_jobs")
-          .insert({
-            user_id: user.id,
-            industry: input.industry,
-            custom_industry: input.customIndustry ?? null,
-            vibe_prompt: input.vibe || null,
-            answers: input.answers ?? {},
-            uploaded_data: input.table
-              ? { columns: input.table.columns, rows: input.table.rows.slice(0, 5000), roles: input.roles }
-              : rows
-                ? { columns: ["Country"], rows }
-                : null,
-            map_spec: spec,
-            status: "preview",
-            output_options: spec.furniture,
-          })
-          .select("id")
-          .single();
-        jobId = data?.id ?? null;
-        // Two tabs racing past the check above: keep the limit exact by undoing whichever
-        // map landed beyond it (the earlier ones stay).
-        usage = await getUsage(user.id);
-        if (jobId && usage.used > DAILY_MAP_LIMIT && (await rankToday(user.id, jobId)) >= DAILY_MAP_LIMIT) {
-          await sb.from("map_jobs").delete().eq("id", jobId);
-          usage = await getUsage(user.id);
-          return NextResponse.json({ error: "limit", message: limitMessage(usage), usage }, { status: 429 });
-        }
-      }
-    } catch (err) {
-      console.error("map_jobs persistence failed:", err);
+    const fields = {
+      industry: input.industry,
+      custom_industry: input.customIndustry ?? null,
+      vibe_prompt: input.vibe || null,
+      answers: input.answers ?? {},
+      uploaded_data: input.table
+        ? { ...input.table, rowCount: Math.min(input.table.rows.length, 5000), rows: input.table.rows.slice(0, 5000), roles: input.roles }
+        : rows
+          ? { columns: ["Country"], rows, rowCount: rows.length, roles: { nameField: "Country" } }
+          : null,
+      map_spec: spec,
+      status: "preview",
+      output_options: spec.furniture,
+    };
+    const result = existing
+      ? await sb.from("map_jobs").update(fields).eq("id", existing.id).eq("user_id", user.id).is("deleted_at", null).select("id").single()
+      : await sb.from("map_jobs").insert({ ...fields, user_id: user.id }).select("id").single();
+    if (result.error || !result.data?.id) {
+      console.error("map_jobs persistence failed:", result.error?.code);
+      return NextResponse.json({ error: "Map could not be saved" }, { status: 503 });
     }
+    savedId = result.data.id;
   }
 
-  return NextResponse.json({ spec, jobId, engine, rationale, usage, rows });
-}
-
-/** This map's position among the user's maps of the last 24 hours (0 = oldest). */
-async function rankToday(userId: string, jobId: string): Promise<number> {
-  const sb = getServiceSupabase();
-  if (!sb) return 0;
-  const { data } = await sb
-    .from("map_jobs")
-    .select("id")
-    .eq("user_id", userId)
-    .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
-    .order("created_at", { ascending: true })
-    .order("id", { ascending: true });
-  const i = (data ?? []).findIndex((r) => r.id === jobId);
-  return i < 0 ? 0 : i;
-}
-
-function limitMessage(u: Usage): string {
-  const when = u.resetAt ? ` Your next map is available ${relative(u.resetAt)}.` : "";
-  return `You've made your ${u.limit} free maps for today.${when} You can still change and download the maps you've made.`;
-}
-
-function relative(iso: string): string {
-  const mins = Math.max(1, Math.round((new Date(iso).getTime() - Date.now()) / 60000));
-  return mins < 60 ? `in ${mins} minute${mins > 1 ? "s" : ""}` : `in about ${Math.round(mins / 60)} hour${mins >= 90 ? "s" : ""}`;
+  return NextResponse.json({ spec, mapId: savedId, jobId: savedId, engine, rationale, rows });
 }
 
 /** A title states what and where, in the third person. No questions, no pitch, no "map of". */

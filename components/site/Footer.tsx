@@ -21,7 +21,7 @@ const COLUMNS = [
   {
     title: "Account",
     links: [
-      { href: "/#free", label: "Free, 10 maps a day" },
+      { href: "/#free", label: "Pricing and exports" },
       { href: "/signup", label: "Create an account" },
       { href: "/account", label: "My maps" },
     ],

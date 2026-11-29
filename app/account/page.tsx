@@ -6,17 +6,19 @@ import { MapList } from "@/components/account/MapList";
 import { DeleteAccount } from "@/components/account/DeleteAccount";
 import { accountsEnabled, getCurrentUser } from "@/lib/supabase/server";
 import { listOwnJobs } from "@/lib/jobs";
-import { getUsage } from "@/lib/quota";
 
 export const metadata = { title: "My maps · CartoMapper" };
 export const dynamic = "force-dynamic";
 
-export default async function AccountPage() {
+export default async function AccountPage({ searchParams }: PageProps<"/account">) {
   if (!accountsEnabled()) redirect("/create");
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/account");
 
-  const [maps, usage] = await Promise.all([listOwnJobs(user.id), getUsage(user.id)]);
+  const query = await searchParams;
+  const page = typeof query.page === "string" && /^\d{1,5}$/.test(query.page) ? Math.max(1, Number(query.page)) : 1;
+  const size = 60;
+  const maps = await listOwnJobs(user.id, (page - 1) * size, size + 1);
   const firstName = (user.user_metadata?.first_name as string | undefined) ?? null;
 
   return (
@@ -32,22 +34,7 @@ export default async function AccountPage() {
               </h1>
               <p className="mt-2 text-atlas-ink-2">{user.email}</p>
             </div>
-            <div className="w-full max-w-xs rounded-xl border border-atlas-rule bg-atlas-card p-5 sm:w-auto sm:min-w-72">
-              <p className="text-xs font-semibold text-atlas-ink-2">New maps today</p>
-              <p className="display mt-1 text-3xl font-semibold text-atlas-ink">
-                {usage.used} <span className="text-lg font-normal text-atlas-ink-2">of {usage.limit}</span>
-              </p>
-              <div className="mt-3 flex gap-1" aria-hidden>
-                {Array.from({ length: usage.limit }, (_, i) => (
-                  <span key={i} className={`h-1.5 flex-1 rounded-full ${i < usage.used ? "bg-atlas-moss" : "bg-atlas-rule"}`} />
-                ))}
-              </div>
-              <p className="mt-2 text-xs text-atlas-ink-2">
-                {usage.remaining > 0
-                  ? `${usage.remaining} left in the last 24 hours. Changes and downloads don't count.`
-                  : "You've used today's maps. A slot frees up 24 hours after each map."}
-              </p>
-            </div>
+
           </div>
 
           <div className="mt-10 flex flex-wrap items-center gap-3">
@@ -64,7 +51,13 @@ export default async function AccountPage() {
             </form>
           </div>
 
-          <MapList maps={maps} />
+          <MapList maps={maps.slice(0, size)} />
+          {(page > 1 || maps.length > size) && (
+            <nav aria-label="Saved map pages" className="mt-4 flex gap-4 text-sm">
+              {page > 1 && <Link className="underline" href={`/account?page=${page - 1}`}>Newer maps</Link>}
+              {maps.length > size && <Link className="underline" href={`/account?page=${page + 1}`}>Older maps</Link>}
+            </nav>
+          )}
           <DeleteAccount />
         </div>
       </main>

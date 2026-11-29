@@ -1,19 +1,6 @@
-import { Header } from "@/components/site/Header";
-import { Footer } from "@/components/site/Footer";
-import { DownloadPanel } from "@/components/download/DownloadPanel";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Your map · CartoMapper" };
-
-export default function DownloadPage() {
-  return (
-    <>
-      <Header />
-      <main className="atlas-grain flex-1 bg-atlas-paper">
-        <div className="mx-auto w-full max-w-5xl px-5 py-12 lg:px-8">
-          <DownloadPanel />
-        </div>
-      </main>
-      <Footer />
-    </>
-  );
+export default async function DownloadPage({ searchParams }: PageProps<"/download">) {
+  const { job } = await searchParams;
+  redirect(typeof job === "string" && /^[0-9a-f-]{36}$/i.test(job) ? `/editor/${job}` : "/account");
 }

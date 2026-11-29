@@ -38,7 +38,7 @@ export function MapList({ maps: initial }: { maps: JobSummary[] }) {
     return (
       <div className="mt-10 rounded-xl border border-dashed border-atlas-rule px-6 py-16 text-center">
         <p className="display text-2xl font-semibold text-atlas-ink">No maps yet</p>
-        <p className="mt-2 text-atlas-ink-2">Your maps are saved here as you make them, ready to download again any time.</p>
+        <p className="mt-2 text-atlas-ink-2">Your maps are saved here as you make them, ready to edit or export again any time.</p>
       </div>
     );
   }
@@ -49,7 +49,7 @@ export function MapList({ maps: initial }: { maps: JobSummary[] }) {
       <ul className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {maps.map((m) => (
           <li key={m.id} className="group overflow-hidden rounded-xl border border-atlas-rule bg-atlas-card transition-shadow hover:shadow-md">
-            <Link href={`/download?job=${encodeURIComponent(m.id)}`} className="block">
+            <Link href={`/editor/${encodeURIComponent(m.id)}`} className="block">
               <div className="h-24" style={{ background: STYLE_SWATCH[m.style ?? "editorial"] ?? STYLE_SWATCH.editorial }} />
               <div className="p-5">
                 <p className="display line-clamp-2 text-lg font-semibold leading-snug text-atlas-ink group-hover:text-atlas-moss">{m.title}</p>
@@ -63,7 +63,7 @@ export function MapList({ maps: initial }: { maps: JobSummary[] }) {
                 {new Date(m.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
               </time>
               <span className="flex gap-4">
-                <Link href={`/download?job=${encodeURIComponent(m.id)}`} className="font-medium text-atlas-moss hover:underline">
+                <Link href={`/editor/${encodeURIComponent(m.id)}`} className="font-medium text-atlas-moss hover:underline">
                   Download
                 </Link>
                 <button type="button" onClick={() => remove(m)} className="hover:text-red-700">

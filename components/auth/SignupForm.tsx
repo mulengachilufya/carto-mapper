@@ -93,7 +93,7 @@ export function SignupForm() {
       {error && <FormMessage tone="error">{error}</FormMessage>}
       <SubmitButton busy={busy}>{busy ? "Creating your account…" : "Create free account"}</SubmitButton>
       <p className="text-center text-xs text-atlas-ink-2/80">
-        Free forever: up to 10 new maps a day. By signing up you agree to use CartoMapper fairly.{" "}
+        Create and edit maps for free. By signing up you agree to use CartoMapper fairly.{" "}
         <Link href="/how-it-works#faq" className="underline">
           Questions?
         </Link>

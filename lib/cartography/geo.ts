@@ -282,6 +282,12 @@ export async function countryByIso(iso: string, baseUrl = ""): Promise<string | 
   return Object.keys(idx).find((name) => idx[name].iso === iso);
 }
 
+export function unitsFromTopology(topo: { objects: { units: { geometries: unknown[] } } }): FeatureCollection {
+  const collection = feature(topo as never, topo.objects.units as never) as unknown as FeatureCollection;
+  colourNeighbours(collection, topo.objects.units.geometries);
+  return fixWinding(collection);
+}
+
 /**
  * Load a country's ADM1 (provinces/states) or ADM2 (districts) boundaries, built
  * from geoBoundaries by scripts/build-subdivisions.mjs. `countryName` is the name
@@ -301,10 +307,7 @@ export function loadSubdivisions(
         if (!entry?.levels.includes(level)) return undefined;
         const res = await fetch(`${baseUrl}/geodata/subdivisions/${entry.iso}-${level}.json`);
         if (!res.ok) return undefined;
-        const topo = await res.json();
-        const fc = feature(topo, topo.objects.units) as unknown as FeatureCollection;
-        colourNeighbours(fc, topo.objects.units.geometries);
-        return fixWinding(fc);
+        return unitsFromTopology(await res.json());
       }).catch(() => undefined),
     );
   }

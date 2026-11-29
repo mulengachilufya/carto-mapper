@@ -60,9 +60,9 @@ create table if not exists map_jobs (
   uploaded_data jsonb,
   map_spec jsonb,
   status text default 'preview',
-  revision_count integer not null default 0, -- changes made to this map (lib/quota-rules.ts CHANGES_PER_MAP)
+  revision_count integer not null default 0, -- retained for older records
   delivered_at timestamptz,                  -- last download
-  deleted_at timestamptz,                    -- removed from "My maps"; still counts toward the daily limit
+  deleted_at timestamptz,                    -- removed from My maps
   output_options jsonb
 );
 
@@ -82,13 +82,13 @@ end $$;
 --   drop column if exists paid_revisions_used, drop column if exists paid_at, drop column if exists email;
 -- drop table if exists credit_purchases;
 
--- The daily-limit count and "My maps" both read by user, newest first.
+-- My maps reads by user, newest first.
 create index if not exists map_jobs_user_created_idx on map_jobs (user_id, created_at desc);
 
 -- ─── Row Level Security ──────────────────────────────────────
 -- The server reads and writes with the service-role key (which bypasses RLS)
 -- after checking who is signed in. No public policies: the anon key can't touch
--- these tables directly, so the daily limit can't be bypassed from the browser.
+-- these tables directly.
 alter table profiles enable row level security;
 alter table map_jobs enable row level security;
 

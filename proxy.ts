@@ -10,7 +10,7 @@ import { safeNextPath } from "@/lib/safe-redirect";
  *
  * Without Supabase configured the site runs open (local development).
  */
-const GATED = ["/create", "/download", "/account"];
+const GATED = ["/create", "/download", "/account", "/editor"];
 const AUTH_PAGES = ["/login", "/signup"];
 
 const under = (path: string, prefixes: string[]) => prefixes.some((p) => path === p || path.startsWith(`${p}/`));

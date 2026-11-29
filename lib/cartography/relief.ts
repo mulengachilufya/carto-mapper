@@ -29,7 +29,7 @@ export interface ReliefRequest {
 export const TERRAIN_ATTRIBUTION = "Terrain: Mapzen Terrain Tiles (SRTM, GMTED, ETOPO1)";
 
 const TILE = 256;
-const TILE_URL = (z: number, x: number, y: number) =>
+export const TILE_URL = (z: number, x: number, y: number) =>
   `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const MAX_TILES = 40;
 
@@ -114,7 +114,11 @@ const latToY = (lat: number, z: number) => {
 export type ReliefImages = Partial<Record<ReliefMode, string>>;
 
 /** Render terrain for a map frame. Resolves image data URLs, or null if nothing loaded. */
-export async function renderRelief(req: ReliefRequest): Promise<ReliefImages | null> {
+export async function renderRelief(
+  req: ReliefRequest,
+  readTile = loadTile,
+  encodeImage = encodeCanvas,
+): Promise<ReliefImages | null> {
   const { projection, frame, pixelRatio, modes } = req;
   const ow = Math.max(1, Math.round(frame.w * pixelRatio));
   const oh = Math.max(1, Math.round(frame.h * pixelRatio));
@@ -172,7 +176,7 @@ export async function renderRelief(req: ReliefRequest): Promise<ReliefImages | n
   const tiles = new Map<string, Float32Array | null>();
   const need: [number, number, number][] = [];
   for (let x = t.x0; x <= t.x1; x++) for (let y = t.y0; y <= t.y1; y++) need.push([z, wrap(x, z), y]);
-  await Promise.all(need.map(async ([zz, x, y]) => tiles.set(`${zz}/${x}/${y}`, await loadTile(zz, x, y))));
+  await Promise.all(need.map(async ([zz, x, y]) => tiles.set(`${zz}/${x}/${y}`, await readTile(zz, x, y))));
   for (let level = 1; level <= 3 && z - level >= 0; level++) {
     const parents = new Set<string>();
     for (const [key, tile] of tiles) {
@@ -185,7 +189,7 @@ export async function renderRelief(req: ReliefRequest): Promise<ReliefImages | n
     await Promise.all(
       [...parents].map(async (pk) => {
         const [zz, x, y] = pk.split("/").map(Number);
-        tiles.set(pk, await loadTile(zz, x, y));
+        tiles.set(pk, await readTile(zz, x, y));
       }),
     );
   }
@@ -229,8 +233,8 @@ export async function renderRelief(req: ReliefRequest): Promise<ReliefImages | n
   const alt = (45 * Math.PI) / 180;
   const paper = req.paper ?? [251, 248, 240];
   const want = new Set(modes);
-  const atlas = want.has("atlas") ? new ImageData(ow, oh) : null;
-  const shadeImg = want.has("shade") ? new ImageData(ow, oh) : null;
+  const atlas = want.has("atlas") ? new Uint8ClampedArray(ow * oh * 4) : null;
+  const shadeImg = want.has("shade") ? new Uint8ClampedArray(ow * oh * 4) : null;
   const E = (i: number, j: number, fallback: number) => {
     const v = elev[Math.min(oh - 1, Math.max(0, j)) * ow + Math.min(ow - 1, Math.max(0, i))];
     return Number.isNaN(v) ? fallback : v;
@@ -242,10 +246,10 @@ export async function renderRelief(req: ReliefRequest): Promise<ReliefImages | n
       const h = elev[k];
       if (Number.isNaN(h)) {
         if (atlas) {
-          atlas.data[o] = paper[0];
-          atlas.data[o + 1] = paper[1];
-          atlas.data[o + 2] = paper[2];
-          atlas.data[o + 3] = 255;
+          atlas[o] = paper[0];
+          atlas[o + 1] = paper[1];
+          atlas[o + 2] = paper[2];
+          atlas[o + 3] = 255;
         }
         continue;
       }
@@ -262,29 +266,31 @@ export async function renderRelief(req: ReliefRequest): Promise<ReliefImages | n
         const [r, g, bl] = land ? ramp(LAND, h) : ramp(SEA, h);
         // Soft multiply: flat ground (shade ≈ 0.71) stays true to the tint.
         const f = land ? 0.55 + 0.63 * shade : 0.85 + 0.21 * shade;
-        atlas.data[o] = Math.min(255, r * f);
-        atlas.data[o + 1] = Math.min(255, g * f);
-        atlas.data[o + 2] = Math.min(255, bl * f);
-        atlas.data[o + 3] = 255;
+        atlas[o] = Math.min(255, r * f);
+        atlas[o + 1] = Math.min(255, g * f);
+        atlas[o + 2] = Math.min(255, bl * f);
+        atlas[o + 3] = 255;
       }
       if (shadeImg && land) {
         // Transparent shading to lay over flat colours: shadows darken, lit slopes brighten.
         const d = shade - Math.sin(alt);
         const v = d < 0 ? 40 : 255;
-        shadeImg.data[o] = shadeImg.data[o + 1] = shadeImg.data[o + 2] = v;
-        shadeImg.data[o + 3] = Math.min(255, Math.abs(d) * (d < 0 ? 330 : 170));
+        shadeImg[o] = shadeImg[o + 1] = shadeImg[o + 2] = v;
+        shadeImg[o + 3] = Math.min(255, Math.abs(d) * (d < 0 ? 330 : 170));
       }
     }
   }
-  const encode = (img: ImageData, type: string) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = ow;
-    canvas.height = oh;
-    canvas.getContext("2d")!.putImageData(img, 0, 0);
-    return canvas.toDataURL(type, 0.9);
-  };
-  return {
-    ...(atlas ? { atlas: encode(atlas, "image/jpeg") } : {}),
-    ...(shadeImg ? { shade: encode(shadeImg, "image/png") } : {}),
-  };
+  const [atlasUrl, shadeUrl] = await Promise.all([
+    atlas ? encodeImage(atlas, ow, oh, "image/jpeg") : undefined,
+    shadeImg ? encodeImage(shadeImg, ow, oh, "image/png") : undefined,
+  ]);
+  return { atlas: atlasUrl, shade: shadeUrl };
+}
+
+async function encodeCanvas(pixels: Uint8ClampedArray<ArrayBuffer>, width: number, height: number, type: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d")!.putImageData(new ImageData(pixels, width, height), 0, 0);
+  return canvas.toDataURL(type, 0.9);
 }

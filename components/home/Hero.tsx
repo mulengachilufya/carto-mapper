@@ -40,7 +40,7 @@ export function Hero() {
             See the gallery
           </Link>
         </div>
-        <p className="mt-4 text-sm text-atlas-paper/60">Free for everyone · up to 10 maps a day · no card</p>
+        <p className="mt-4 text-sm text-atlas-paper/60">Free editing and previews · $2 USD per map export</p>
       </div>
 
       <div className="relative border-t border-atlas-paper/10 bg-atlas-pine/70 backdrop-blur-sm">

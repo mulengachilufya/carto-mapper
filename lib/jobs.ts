@@ -1,3 +1,4 @@
+import type { ColumnRoles, Row } from "@/lib/data/parse";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface JobRow {
@@ -5,8 +6,8 @@ export interface JobRow {
   user_id: string | null;
   created_at: string;
   map_spec: unknown;
-  uploaded_data: { columns: string[]; rows: Record<string, unknown>[] } | null;
-  revision_count: number;
+  uploaded_data: { columns: string[]; rows: Row[]; roles?: ColumnRoles; illustrative?: boolean; locationSource?: "natural-earth-places" } | null;
+  vibe_prompt: string | null;
 }
 
 /** A saved map, only if it belongs to `userId`. */
@@ -15,13 +16,13 @@ export async function getOwnJob(jobId: string, userId: string): Promise<JobRow |
   if (!sb || !jobId || !userId || !/^[0-9a-f-]{36}$/i.test(jobId)) return null;
   const { data, error } = await sb
     .from("map_jobs")
-    .select("id, user_id, created_at, map_spec, uploaded_data, revision_count")
+    .select("id, user_id, created_at, map_spec, uploaded_data, vibe_prompt")
     .eq("id", jobId)
     .eq("user_id", userId)
     .is("deleted_at", null)
     .maybeSingle();
   if (error || !data) return null;
-  return { ...data, revision_count: data.revision_count ?? 0 } as JobRow;
+  return data as JobRow;
 }
 
 export interface JobSummary {
@@ -34,7 +35,7 @@ export interface JobSummary {
 }
 
 /** The user's maps, newest first. */
-export async function listOwnJobs(userId: string, limit = 60): Promise<JobSummary[]> {
+export async function listOwnJobs(userId: string, offset = 0, limit = 60): Promise<JobSummary[]> {
   const sb = getServiceSupabase();
   if (!sb) return [];
   const { data } = await sb
@@ -43,7 +44,8 @@ export async function listOwnJobs(userId: string, limit = 60): Promise<JobSummar
     .eq("user_id", userId)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
-    .limit(limit);
+    .order("id", { ascending: false })
+    .range(offset, offset + limit - 1);
   return (data ?? []).map((r) => {
     const s = (r.map_spec ?? {}) as { title?: string; mapType?: string; style?: string; geography?: { region?: string } };
     return {
