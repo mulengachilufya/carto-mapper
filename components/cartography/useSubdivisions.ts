@@ -7,12 +7,10 @@ import { findCountry, loadSubdivisions } from "@/lib/cartography/geo";
 import type { Subdivisions } from "@/lib/cartography/join";
 
 const SUB_NATIONAL = new Set(["country", "admin1", "admin2", "city"]);
-const REGION_TYPES = new Set(["choropleth", "footprint"]);
 
 /**
  * Province/district boundaries for the country a map is about. Provinces are always
- * fetched (they give country maps their internal context lines); districts only when
- * the map shades regions, since they are larger and only matter for a join.
+ * fetched (they give country maps their internal context lines); districts for district-level maps.
  */
 export function useSubdivisions(
   spec: MapSpec | null | undefined,
@@ -21,7 +19,7 @@ export function useSubdivisions(
   const region = spec?.geography.region ?? "";
   const country = spec && geo && region && SUB_NATIONAL.has(spec.geography.level) ? findCountry(geo, region) : undefined;
   const name = country?.properties.name;
-  const wantDistricts = Boolean(spec && (REGION_TYPES.has(spec.mapType) || (spec.mapType === "reference" && spec.geography.level === "admin2")));
+  const wantDistricts = spec?.geography.level === "admin2";
   const [subs, setSubs] = useState<{ key: string; value: Subdivisions } | null>(null);
   const key = `${name}|${wantDistricts}`;
 

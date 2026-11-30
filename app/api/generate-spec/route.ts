@@ -112,7 +112,16 @@ export async function POST(req: Request) {
   // Fonts: what the customer picked, kept through every change.
   const FONT = /^[A-Za-z0-9][A-Za-z0-9 ]{1,40}$/;
   const f = body.fonts as { title?: unknown; text?: unknown } | undefined;
-  if (revision) spec = parseMapSpec({ ...spec, typography: revision.previousSpec.typography });
+  if (revision) {
+    const previous = revision.previousSpec;
+    spec = parseMapSpec({
+      ...spec, typography: previous.typography,
+      page: { ...spec.page, destination: previous.page.destination },
+      data: { ...spec.data, units: previous.data.units },
+      dataSource: previous.dataSource, dataDate: previous.dataDate,
+      placeCorrections: previous.placeCorrections, coordinateCorrections: previous.coordinateCorrections,
+    });
+  }
   else if (f && typeof f.title === "string" && typeof f.text === "string" && FONT.test(f.title) && FONT.test(f.text))
     spec = parseMapSpec({ ...spec, typography: { title: f.title, text: f.text } });
 

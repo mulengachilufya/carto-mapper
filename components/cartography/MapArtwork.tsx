@@ -8,8 +8,6 @@ import { getPaletteColors } from "@/lib/cartography/palettes";
 import { computeScaleBar, type ScaleBar } from "@/lib/cartography/scalebar";
 import { formatNumber } from "@/lib/cartography/format";
 import {
-  buildNameIndex,
-  matchFeature,
   centroidOf,
   findCountry,
   continentBBoxPolygon,
@@ -18,11 +16,11 @@ import {
   mainParts,
   type CountryFeature,
 } from "@/lib/cartography/geo";
-import { chooseJoin, joinValues, type RegionJoin, type Subdivisions } from "@/lib/cartography/join";
+import { auditCoordinates, auditPlaces, chooseJoin, isMeasured, SYMBOL_TYPES, usesNamedAreas, type Subdivisions } from "@/lib/cartography/join";
 import { type AtlasLayers } from "@/lib/cartography/atlas";
 import { placeAtlasLabels, type MapLabel } from "@/lib/cartography/labels";
 import { TERRAIN_ATTRIBUTION, type ReliefImages, type ReliefMode } from "@/lib/cartography/relief";
-import { asCoordinate, asNumber, type Row } from "@/lib/data/parse";
+import type { Row } from "@/lib/data/parse";
 
 // Restrained, paper-and-ink palette, the quiet base a cartographer builds on.
 const THEME = {
@@ -191,7 +189,7 @@ type SymbolMark = "filled" | "negative" | "zero";
 type Sym = { cx: number; cy: number; r: number; fill: string; name: string | undefined; tooltip?: string; mark: SymbolMark };
 
 type LegendModel = { title: string[]; w: number; h: number } & (
-  | { kind: "classes"; rows: { color: string; label: string; muted?: boolean }[] }
+  | { kind: "classes"; rowColumns?: number; columnWidth?: number; rows: { color: string; label: string; muted?: boolean }[] }
   | { kind: "sizes"; color: string; maxR: number; sizes: { r: number; label: string }[]; signs: { mark: SymbolMark; label: string }[] }
   | { kind: "symbols"; rowH: number; rows: { color: string; r: number; label: string }[] }
 );
@@ -245,8 +243,6 @@ function humanize(s: string): string {
     .replace(/^\w/, (c) => c.toUpperCase());
 }
 
-const SYMBOL_TYPES = new Set(["proportional_symbol", "graduated_symbol", "dot", "point", "categorical_point"]);
-
 export function buildMap(
   spec: MapSpec,
   data: Row[],
@@ -268,15 +264,17 @@ export function buildMap(
   const isSymbolMap = SYMBOL_TYPES.has(spec.mapType);
   const isFootprint = spec.mapType === "footprint";
   const isReference = spec.mapType === "reference";
-  const margin = (spec.page.layout === "report" ? 27 : 21) * k;
+  const destination = spec.page.destination;
+  const social = destination === "social";
+  const briefing = destination === "briefing";
+  const headerLayout = destination === "report" ? "report" : destination ? "feature" : spec.page.layout;
+  const margin = (social ? 35 : destination ? 29 : headerLayout === "report" ? 27 : 21) * k;
   const large = spec.typography?.scale === "large";
-  const textScale = large ? 1.2 : 1;
-  const pointLabelSize = 11 * k * textScale;
+  const textScale = (large ? 1.2 : 1) * (social ? 1.45 : briefing ? 1.28 : destination ? 1.08 : 1);
+  const pointLabelSize = (destination ? 12 : 11) * k * textScale;
   const legendTextScale = k * textScale;
-  const headerLayout = spec.page.layout ?? "centered";
 
-  // ── Data join ──
-  const nameIndex = buildNameIndex(geo);
+  // Data join
   const focusFeature: CountryFeature | undefined =
     (level === "country" || level === "admin1" || level === "admin2" || level === "city") && region
       ? findCountry(geo, region)
@@ -289,19 +287,14 @@ export function buildMap(
 
   // Region maps join place names to whichever boundaries they name: countries, or the
   // focus country's provinces/districts (a province table must not render as "No data").
-  const isChoropleth = !isSymbolMap && !isFootprint && Boolean(spec.data.valueField && spec.data.nameField);
+  const isChoropleth = spec.mapType === "choropleth" && Boolean(spec.data.valueField && spec.data.nameField);
   const isRegionMap = (isChoropleth || isFootprint) && Boolean(spec.data.nameField);
   const subs = focusFeature ? subdivisions : undefined;
-  const regionSymbols = isSymbolMap && Boolean(spec.data.nameField) && !(spec.data.latField && spec.data.lonField);
-  const join = isRegionMap || regionSymbols
-    ? chooseJoin(
-        data.map((r) => r[spec.data.nameField!]).filter((v) => v != null).map(String),
-        geo,
-        subs,
-        level,
-      )
+  const join = usesNamedAreas(spec)
+    ? chooseJoin(data.map((row) => String(row[spec.data.nameField!] ?? "")), geo, subs, level)
     : null;
-  const rawPoints = isSymbolMap ? extractPoints(spec, data, nameIndex, regionSymbols ? join : null) : [];
+  const audit = join ? auditPlaces(data, join, spec) : null;
+  const rawPoints = isSymbolMap ? extractPoints(spec, data, audit) : [];
   // A reference plate draws the units themselves: the provinces (or districts) of its country.
   const referenceUnits: CountryFeature[] =
     isReference && subs ? (((level === "admin2" ? subs.adm2 : subs.adm1)?.features ?? []) as CountryFeature[]) : [];
@@ -311,15 +304,12 @@ export function buildMap(
 
   const footprintMatched = new Set<string>();
   const footprintFeatures: CountryFeature[] = [];
-  const valueByKey = isChoropleth && join
-    ? joinValues(data, join, spec.data.nameField!, spec.data.valueField!).values
-    : new Map<string, number>();
-  if (isFootprint && join) {
-    for (const row of data) {
-      const ft = join.match(String(row[spec.data.nameField!] ?? ""));
-      if (!ft || footprintMatched.has(keyOf(ft))) continue;
-      footprintMatched.add(keyOf(ft));
-      footprintFeatures.push(ft);
+  const valueByKey = isChoropleth && audit ? audit.values : new Map<string, number>();
+  if (isFootprint && audit) {
+    for (const { feature, key } of audit.entries) {
+      if (!feature || !key || footprintMatched.has(key)) continue;
+      footprintMatched.add(key);
+      footprintFeatures.push(feature);
     }
   }
   const usesSubdivisions = Boolean(regionUnits.length || subs?.adm1);
@@ -348,8 +338,10 @@ export function buildMap(
 
   // ── Classification / symbol scale (independent of the projection) ──
   let classes: { breaks: number[]; colors: string[] } | null = null;
-  if (isChoropleth && valueByKey.size) {
-    const br = classify([...valueByKey.values()], spec.symbology.classification, spec.symbology.classes);
+  const nonzeroValues = [...valueByKey.values()].filter((value) => value !== 0);
+  const hasZero = nonzeroValues.length !== valueByKey.size;
+  if (isChoropleth && nonzeroValues.length) {
+    const br = classify(nonzeroValues, spec.symbology.classification, spec.symbology.classes);
     let colors = getPaletteColors(spec.symbology.palette, br.classes, spec.symbology.reverse).slice(0, br.classes);
     // Dots on paper: the palest shades disappear, so start the ramp two steps in.
     if (T.dots && spec.symbology.paletteKind !== "diverging" && !spec.symbology.reverse)
@@ -366,7 +358,7 @@ export function buildMap(
     classes = { breaks: br.breaks, colors };
   }
   const colorFor = (v: number | undefined) =>
-    v === undefined || !classes ? T.noData : classes.colors[classIndex(v, classes.breaks)] ?? T.noData;
+    v === undefined ? "missing-data" : v === 0 ? "zero-data" : !classes ? T.noData : classes.colors[classIndex(v, classes.breaks)] ?? T.noData;
   const hasNoData = isChoropleth && joinable.some((ft) => !valueByKey.has(keyOf(ft)));
 
   const proportional = spec.mapType === "proportional_symbol" || spec.mapType === "graduated_symbol";
@@ -411,12 +403,16 @@ export function buildMap(
         label:
           classes!.breaks[i] === classes!.breaks[i + 1]
             ? formatNumber(classes!.breaks[i], spec.data.valueFormat)
-            : `${formatNumber(classes!.breaks[i], spec.data.valueFormat)} to ${i < classes!.colors.length - 1 ? "under " : ""}${formatNumber(classes!.breaks[i + 1], spec.data.valueFormat)}`,
+            : `${formatNumber(classes!.breaks[i], spec.data.valueFormat)} to ${i < classes!.colors.length - 1 ? "under " : ""}${formatNumber(classes!.breaks[i + 1], spec.data.valueFormat)}${hasZero && classes!.breaks[i] < 0 && classes!.breaks[i + 1] > 0 ? " (except 0)" : ""}`,
       }));
-      if (hasNoData || !classes) rows.push({ color: T.noData, label: "No data", muted: true } as (typeof rows)[number]);
+      if (hasZero) rows.push({ color: "zero-data", label: "0 (measured)" });
+      if (hasNoData || !rows.length) rows.push({ color: "missing-data", label: "No data" });
       const title = titleText("Value");
       const labelW = Math.max(...rows.map((r) => textW(r.label, labelSize)));
-      return { kind: "classes", title, rows, ...box(title, 14 * k + 7 * k + labelW, rows.length * 17 * k - 3 * k) };
+      const columnWidth = 21 * k + labelW + 12 * k;
+      const rowColumns = social ? Math.max(1, Math.min(rows.length, 3, Math.floor((W - 2 * margin - 2 * pad) / columnWidth))) : 1;
+      return { kind: "classes", title, rows, rowColumns, columnWidth,
+        ...box(title, columnWidth * rowColumns - 12 * k, Math.ceil(rows.length / rowColumns) * 17 * k - 3 * k) };
     }
 
     if (isFootprint) {
@@ -474,14 +470,21 @@ export function buildMap(
   }
 
   // ── Header (title block + logo) ──
-  const titleSize = (headerLayout === "feature" ? 36 : headerLayout === "report" ? 25 : 30) * k * textScale;
+  let titleSize = (social ? 40 : briefing ? 34 : headerLayout === "feature" ? 36 : headerLayout === "report" ? 28 : 30) * k * textScale;
   const subtitleSize = 13 * k * textScale;
   const orgSize = 11 * k * textScale;
   const logoSize = b.logoDataUrl ? 46 * k : 0;
   const headerX = headerLayout === "centered" ? W / 2 : margin;
   const titleMaxW = W - 2 * margin - (logoSize ? (headerLayout === "centered" ? 2 : 1) * (logoSize + 14 * k) : 0);
   const charsAt = (size: number) => Math.max(12, Math.floor(titleMaxW / (size * 0.56)));
-  const titleLines = f.title ? wrapText(spec.title, charsAt(titleSize), 2) : [];
+  const maxTitleLines = 2;
+  let titleLines = f.title ? wrapText(spec.title, charsAt(titleSize), maxTitleLines) : [];
+  const minimumTitleSize = (social ? 28 : briefing ? 24 : 23) * k * textScale;
+  while (destination && titleLines.at(-1)?.endsWith("…") && titleSize > minimumTitleSize) {
+    titleSize = Math.max(minimumTitleSize, titleSize - 2 * k);
+    titleLines = wrapText(spec.title, charsAt(titleSize), maxTitleLines);
+  }
+  if (social && titleLines.at(-1)?.endsWith("…")) titleLines = wrapText(spec.title, charsAt(titleSize), 3);
   const header: { text: string; y: number; size: number; kind: "title" | "subtitle" | "org" }[] = [];
   let cursor = headerLayout === "feature" && titleLines.length ? 9 * k : 0;
   titleLines.forEach((t, i) => {
@@ -508,7 +511,10 @@ export function buildMap(
   const footer: { text: string; muted?: boolean }[] = [];
   if (f.caption && spec.caption) wrapText(spec.caption, footMaxChars, 2).forEach((t) => footer.push({ text: t }));
   if (b.notes) wrapText(b.notes, footMaxChars, 3).forEach((t) => footer.push({ text: t }));
+  const mapDetails = [spec.data.units?.trim(), spec.dataDate?.trim()].filter(Boolean).join(" · ");
+  if (mapDetails) wrapText(mapDetails, footMaxChars, 2).forEach((text) => footer.push({ text }));
   if (f.source) {
+    if (spec.dataSource?.trim()) wrapText(`Data: ${spec.dataSource.trim()}`, footMaxChars, 3).forEach((text) => footer.push({ text, muted: true }));
     let source = spec.source || "Boundaries: Natural Earth · Made with CartoMapper";
     if (usesSubdivisions && !/geoboundaries/i.test(source)) source += " · Subdivisions: geoBoundaries (CC BY 4.0)";
     if (style === "atlas" && !/terrain/i.test(source)) source += ` · ${TERRAIN_ATTRIBUTION}`;
@@ -522,8 +528,11 @@ export function buildMap(
   let frame: Rect = { x: margin, y: margin + headerH, w: W - 2 * margin, h: H - 2 * margin - headerH - footerH };
   // A report has room for a separate legend column on wide pages.
   const legendGutter = 14 * k;
-  const legendAside = headerLayout === "report" && legend && W >= H &&
-    legend.w + legendGutter < frame.w * 0.38 && legend.h <= frame.h;
+  const legendAside = legend && (briefing || (headerLayout === "report" && W >= H)) &&
+    legend.w + legendGutter < frame.w * 0.48 && legend.h <= frame.h;
+  const dedicatedBelow = Boolean(destination && legend && !legendAside &&
+    legend.w <= frame.w && legend.h + legendGutter <= frame.h * 0.57);
+  if (dedicatedBelow && legend) frame = { ...frame, h: frame.h - legend.h - legendGutter };
   if (legendAside && legend) frame = { ...frame, w: frame.w - legend.w - legendGutter };
   const insetOf = (fr: Rect) => (isWorld ? 5 * k : Math.max(10 * k, 0.05 * Math.min(fr.w, fr.h)));
   const extentOf = (fr: Rect): Extent => [
@@ -533,7 +542,7 @@ export function buildMap(
   const fit = (ext: Extent) => chooseProjection(level, fitObject, ext, spec.geography.projectionHint);
 
   let projection = fit(extentOf(frame));
-  let legendBelow = false;
+  let legendBelow = dedicatedBelow;
 
   // World maps sit on bare paper, so trim the frame to the globe; the legend can then sit below it.
   if (isWorld) {
@@ -542,7 +551,7 @@ export function buildMap(
     const excess = frame.h - tight;
     // Only worth it on tall pages; on landscape the globe simply sits centred in its frame.
     if (excess > 0.25 * frame.h) {
-      legendBelow = Boolean(legend && !legendAside && excess >= legend.h + 12 * k);
+      legendBelow ||= Boolean(legend && !legendAside && excess >= legend.h + 12 * k);
       frame = { ...frame, h: tight };
       projection = fit(extentOf(frame));
     }
@@ -573,7 +582,7 @@ export function buildMap(
   if (legend && legendAside) {
     legendRect = { x: frame.x + frame.w + legendGutter, y: frame.y, w: legend.w, h: legend.h };
   } else if (legend && legendBelow) {
-    legendRect = { x: frame.x, y: frame.y + frame.h + 12 * k, w: legend.w, h: legend.h };
+    legendRect = { x: social ? (W - legend.w) / 2 : frame.x, y: frame.y + frame.h + 12 * k, w: legend.w, h: legend.h };
   } else if (legend) {
     const weighted: { f: GeoPermissibleObjects; w: number }[] = [];
     const isData = (ft: CountryFeature) =>
@@ -669,7 +678,7 @@ export function buildMap(
     } else if (countryLevelJoin && (isChoropleth || isDataUnit(ft))) {
       fill = regionFill(ft);
       // Highlighted countries let the terrain breathe through; choropleth colours stay exact.
-      reliefFill = isDataUnit(ft) ? (isFootprint ? withAlpha(fill, 0.78) : fill) : T.reliefWash ?? T.noData;
+      reliefFill = isChoropleth ? fill : isDataUnit(ft) ? withAlpha(fill, 0.78) : T.reliefWash ?? T.noData;
       stroke = style === "minimal" ? THEME.unitStroke : T.border;
     } else if (T.pastels && (!focusFeature || isFocus)) {
       fill = T.pastels[(ft.properties.mapcolor ?? 0) % T.pastels.length];
@@ -678,7 +687,7 @@ export function buildMap(
       reliefFill = "none";
     }
     if (!focusFeature && !countryLevelJoin && !isReference) reliefFill = "none";
-    if (isFocus) reliefFill = "none";
+    if (isFocus && !countryLevelJoin) reliefFill = "none";
     if (countryLevelJoin && isFootprint && !isDataUnit(ft)) {
       fill = T.pastels ? T.pastels[(ft.properties.mapcolor ?? 0) % T.pastels.length] : T.land;
       reliefFill = "none";
@@ -924,53 +933,23 @@ function placeLabels(symbols: Sym[], size: number, frame: Rect, obstacles: Rect[
   return out;
 }
 
-function extractPoints(spec: MapSpec, data: Row[], nameIndex: Map<string, CountryFeature>, join: RegionJoin | null) {
-  const { latField, lonField, valueField, categoryField, nameField } = spec.data;
-  const measured = spec.mapType === "proportional_symbol" || spec.mapType === "graduated_symbol";
-  const out: { lat: number; lon: number; value: number; category?: string; name?: string }[] = [];
-
-  if (latField && lonField) {
-    for (const r of data) {
-      const lat = asCoordinate(r[latField]);
-      const lon = asCoordinate(r[lonField]);
-      if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
-      const value = measured && valueField ? asNumber(r[valueField]) : 1;
-      if (value === null) continue;
-      out.push({
-        lat,
-        lon,
-        value,
-        category: categoryField ? String(r[categoryField] ?? "") : undefined,
-        name: nameField ? String(r[nameField] ?? "") : undefined,
-      });
-    }
-    return out;
-  }
-
-  // Named areas are located at representative boundary points.
-  if (nameField) {
-    const values = measured && valueField && join ? joinValues(data, join, nameField, valueField).values : null;
-    const plotted = new Set<string>();
-    for (const r of data) {
-      const nm = r[nameField];
-      if (nm == null) continue;
-      const ft = join ? join.match(String(nm)) : matchFeature(String(nm), nameIndex);
-      if (!ft) continue;
-      const key = join?.keyOf(ft) ?? ft.properties.name;
-      const value = measured && valueField ? values ? values.get(key) : asNumber(r[valueField]) : 1;
-      if (value == null || (values && plotted.has(key))) continue;
-      plotted.add(key);
-      const [lon, lat] = centroidOf(ft as unknown as Feature);
-      out.push({
-        lat,
-        lon,
-        value,
-        category: categoryField ? String(r[categoryField] ?? "") : undefined,
-        name: String(nm),
-      });
-    }
-  }
-  return out;
+function extractPoints(spec: MapSpec, data: Row[], audit: ReturnType<typeof auditPlaces> | null) {
+  const { valueField, categoryField, nameField } = spec.data;
+  const details = (index: number, name?: string) => ({
+    name: name ?? (nameField ? String(data[index][nameField] ?? "") : undefined),
+    category: categoryField ? String(data[index][categoryField] ?? "") : undefined,
+  });
+  if (!audit) return auditCoordinates(data, spec).flatMap(({ index, lat, lon, value, status }) =>
+    status === "matched" && lat !== null && lon !== null && value !== null ? [{ lat, lon, value, ...details(index) }] : [],
+  );
+  const measured = isMeasured(spec) && valueField;
+  const plotted = new Set<string>();
+  return audit.entries.flatMap(({ index, feature, key, value, status }) => {
+    if (status !== "matched" || !feature || !key || (measured && plotted.has(key))) return [];
+    plotted.add(key);
+    const [lon, lat] = centroidOf(feature);
+    return [{ lat, lon, value: measured ? value! : 1, ...details(index, feature.properties.name) }];
+  });
 }
 
 // Label typography by role, the conventions of a printed atlas: water in blue italic
@@ -1066,7 +1045,11 @@ export function MapArtwork({
   const c: Ink = { ink: T.ink ?? THEME.ink, muted: T.muted ?? THEME.muted, panel: T.panel ?? THEME.panel, panelBorder: T.panelBorder ?? THEME.panelBorder, paper: T.paper };
   const dark = Boolean(T.ink);
   // Dot-matrix style: every fill becomes a grid of dots in that colour.
-  const dotColors = T.dots ? Array.from(new Set([...m.units.map((u) => u.fill), ...m.regions.map((u) => u.fill)].filter((f) => f && f !== "none"))) : [];
+  const dotColors = T.dots ? Array.from(new Set([...m.units.map((u) => u.fill), ...m.regions.map((u) => u.fill)].filter((f) => f && f !== "none" && f !== "missing-data" && f !== "zero-data"))) : [];
+  const paint = (fill: string | undefined, dots = false) => {
+    if (fill === "missing-data" || fill === "zero-data") return `url(#cm-${fill}-${id})`;
+    return dots ? dotted(fill) : fill;
+  };
   const dotted = (fill: string | undefined) => (T.dots && fill && fill !== "none" ? `url(#cm-dot-${id}-${dotColors.indexOf(fill)})` : fill);
   const dotStep = 5.6 * k;
   const img = (href: string) => (
@@ -1087,12 +1070,25 @@ export function MapArtwork({
       height={height}
       viewBox={`0 0 ${width} ${height}`}
       data-cartomap-ready="true"
+      data-destination={spec.page.destination}
+      data-legend-placement={m.legendRect ? (m.legendRect.x >= frame.x + frame.w ? "beside"
+        : m.legendRect.y >= frame.y + frame.h ? "below" : "overlay") : undefined}
       data-relief={reliefState}
       className={className}
       style={{ fontFamily: sans, display: "block", background: T.paper }}
       xmlns="http://www.w3.org/2000/svg"
     >
       <rect width={width} height={height} fill={T.paper} />
+      <defs>
+        <pattern id={`cm-missing-data-${id}`} width={8 * k} height={8 * k} patternUnits="userSpaceOnUse">
+          <rect width={8 * k} height={8 * k} fill={T.noData} />
+          <path d={`M0,${8 * k} L${8 * k},0`} stroke={c.muted} strokeOpacity={0.35} strokeWidth={0.75 * k} />
+        </pattern>
+        <pattern id={`cm-zero-data-${id}`} width={5 * k} height={5 * k} patternUnits="userSpaceOnUse">
+          <rect width={5 * k} height={5 * k} fill={T.paper} />
+          <circle cx={2.5 * k} cy={2.5 * k} r={0.9 * k} fill={c.ink} />
+        </pattern>
+      </defs>
       <defs>
         <clipPath id={clipId}>
           <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} />
@@ -1142,7 +1138,7 @@ export function MapArtwork({
           <path
             key={`u${i}`}
             d={u.d}
-            fill={hasRelief ? u.reliefFill : dotted(u.fill)}
+            fill={hasRelief ? paint(u.reliefFill) : paint(u.fill, true)}
             stroke={T.dots ? "none" : u.stroke}
             strokeWidth={(m.style === "minimal" ? 0.45 : m.style === "editorial" ? 0.9 : 0.6) * k}
             strokeLinejoin="round"
@@ -1151,7 +1147,7 @@ export function MapArtwork({
           </path>
         ))}
         {m.regions.map((u, i) => (
-          <path key={`r${i}`} d={u.d} fill={hasRelief ? u.reliefFill : dotted(u.fill)} stroke={T.unitStroke ?? THEME.unitStroke} strokeWidth={(m.style === "editorial" ? 0.8 : 0.4) * k} strokeLinejoin="round">
+          <path key={`r${i}`} d={u.d} fill={hasRelief ? paint(u.reliefFill) : paint(u.fill, true)} stroke={T.unitStroke ?? THEME.unitStroke} strokeWidth={(m.style === "editorial" ? 0.8 : 0.4) * k} strokeLinejoin="round">
             <title>{u.name}</title>
           </path>
         ))}
@@ -1263,8 +1259,10 @@ export function MapArtwork({
 
       {m.northRect && <NorthArrow rect={m.northRect} k={k} c={c} />}
       {m.scalebar && m.scaleRect && <ScaleBarMark rect={m.scaleRect} bar={m.scalebar} k={k} sans={sans} c={c} />}
+      {spec.page.destination === "briefing" && m.legendRect && m.legendRect.x >= frame.x + frame.w &&
+        <line x1={m.legendRect.x - 7 * k} x2={m.legendRect.x - 7 * k} y1={frame.y} y2={frame.y + frame.h} stroke={c.panelBorder} />}
       {m.legend && m.legendRect && (
-        <Legend model={m.legend} rect={m.legendRect} k={m.legendTextScale} serif={serif} sans={sans} c={c} boxed={!m.isWorld || m.legendRect.y < frame.y + frame.h} />
+        <Legend model={m.legend} rect={m.legendRect} k={m.legendTextScale} serif={serif} sans={sans} c={c} paint={paint} boxed={!m.isWorld || m.legendRect.y < frame.y + frame.h} />
       )}
 
       {/* ── Footer ── */}
@@ -1383,6 +1381,7 @@ function Legend({
   serif,
   sans,
   boxed,
+  paint,
   c,
 }: {
   model: LegendModel;
@@ -1391,6 +1390,7 @@ function Legend({
   serif: string;
   sans: string;
   boxed: boolean;
+  paint: (fill: string) => string | undefined;
   c: Ink;
 }) {
   const pad = 9 * k;
@@ -1418,8 +1418,8 @@ function Legend({
       <g style={{ fontFamily: sans }} fontSize={labelSize}>
         {model.kind === "classes" &&
           model.rows.map((r, i) => (
-            <g key={i} transform={`translate(${pad},${top + i * 17 * k})`}>
-              <rect width={14 * k} height={10 * k} fill={r.color} stroke={c.panelBorder} strokeWidth={0.5 * k} />
+            <g key={i} transform={`translate(${pad + (i % (model.rowColumns ?? 1)) * (model.columnWidth ?? 0)},${top + Math.floor(i / (model.rowColumns ?? 1)) * 17 * k})`}>
+              <rect width={14 * k} height={10 * k} fill={paint(r.color)} stroke={c.panelBorder} strokeWidth={0.5 * k} />
               <text x={21 * k} y={10 * k} fill={r.muted ? c.muted : c.ink}>
                 {r.label}
               </text>

@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FeatureCollection } from "geojson";
 import { Button } from "@/components/ui/Button";
 import { LOOKS } from "./looks";
 import { FontPicker } from "./FontPicker";
 import { ExportDialog } from "./ExportDialog";
-import { useSubdivisions } from "@/components/cartography/useSubdivisions";
-import { chooseJoin, joinValues } from "@/lib/cartography/join";
+import { MatchReview } from "./MatchReview";
 import { parseMapSpec, type Decision, type MapSpec, type Furniture } from "@/lib/mapspec/schema";
 import type { Row } from "@/lib/data/parse";
 
@@ -95,21 +94,6 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
         {failed === spec ? "The map preview could not be loaded. Try a different setting or reopen your map." : "Rendering your preview…"}
       </p>;
 
-  const subdivisions = useSubdivisions(spec, geo);
-
-  // For region maps, how many place names matched a country / province / district?
-  const coverage = useMemo(() => {
-    const field = spec.data.nameField;
-    const measured = spec.mapType === "choropleth" ||
-      ((spec.mapType === "proportional_symbol" || spec.mapType === "graduated_symbol") && !(spec.data.latField && spec.data.lonField));
-    if (!geo || (!measured && spec.mapType !== "footprint") || !field) return null;
-    const names = Array.from(new Set(data.map((r) => r[field]).filter((v) => v != null).map(String)));
-    const join = chooseJoin(names, geo, subdivisions, spec.geography.level);
-    const noun = join.level === "adm1" ? "provinces/states" : join.level === "adm2" ? "districts" : "countries";
-    const audit = measured && spec.data.valueField ? joinValues(data, join, field, spec.data.valueField) : null;
-    return { total: names.length, matched: names.filter((n) => join.match(n)).length, noun, audit };
-  }, [geo, subdivisions, spec.mapType, spec.data, spec.geography.level, data]);
-
   const setFurniture = (key: keyof Furniture, value: boolean) =>
     setSpec(parseMapSpec({ ...spec, furniture: { ...spec.furniture, [key]: value } }));
 
@@ -134,6 +118,7 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
           <div className="overflow-hidden rounded-xl border border-line bg-paper shadow-sm">
             {previewImage}
           </div>
+          <MatchReview geo={geo} spec={spec} rows={data} setSpec={setSpec} />
           {spec.decisions?.length ? (
             <DecisionLog decisions={spec.decisions} />
           ) : (
@@ -145,14 +130,7 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
               </details>
             )
           )}
-          {coverage && (
-            <div className="mt-2 space-y-1 text-sm text-muted">
-              <p>Matched {coverage.matched} of {coverage.total} place names to {coverage.noun}.</p>
-              {!!coverage.audit?.unmatched.length && <p>Unmatched: {coverage.audit.unmatched.slice(0, 8).join(", ")}.</p>}
-              {!!coverage.audit?.conflicts.length && <p>Conflicting values left unmapped: {coverage.audit.conflicts.slice(0, 8).join(", ")}.</p>}
-              {!!coverage.audit?.missing && <p>{coverage.audit.missing} matched {coverage.audit.missing === 1 ? "row has" : "rows have"} no usable value.</p>}
-            </div>
-          )}
+
         </div>
 
         {/* Controls */}
@@ -200,29 +178,43 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
             </div>
           </Panel>
 
-          <Panel title="Page">
+          <Panel title="Output layout">
             <div className="space-y-3">
-              <Segmented
+              <select aria-label="Output layout" value={spec.page.destination ?? ""} onChange={(event) => {
+                const destination = (event.target.value || undefined) as MapSpec["page"]["destination"];
+                setPage({ destination });
+              }} className="w-full rounded-md border border-line bg-paper px-2.5 py-2 text-sm">
+                <option value="">Custom page</option>
+                <option value="report">A4 report figure</option>
+                <option value="briefing">16:9 briefing slide</option>
+                <option value="social">4:5 social graphic</option>
+              </select>
+              {!spec.page.destination && <Segmented
                 value={spec.page.layout}
                 options={[{ value: "centered", label: "Atlas" }, { value: "feature", label: "Feature" }, { value: "report", label: "Report" }]}
                 onChange={(layout) => setPage({ layout: layout as MapSpec["page"]["layout"] })}
-              />
-              <Segmented
+              />}
+              {(!spec.page.destination || spec.page.destination === "report") && <Segmented
                 value={spec.page.orientation}
-                options={[
-                  { value: "landscape", label: "Landscape" },
-                  { value: "portrait", label: "Portrait" },
-                ]}
+                options={[{ value: "landscape", label: "Landscape" }, { value: "portrait", label: "Portrait" }]}
                 onChange={(v) => setPage({ orientation: v as MapSpec["page"]["orientation"] })}
-              />
-              <Segmented
+              />}
+              {!spec.page.destination && <Segmented
                 value={spec.page.size}
-                options={[
-                  { value: "A4", label: "A4" },
-                  { value: "Letter", label: "Letter" },
-                ]}
+                options={[{ value: "A4", label: "A4" }, { value: "Letter", label: "Letter" }]}
                 onChange={(v) => setPage({ size: v as MapSpec["page"]["size"] })}
-              />
+              />}
+            </div>
+          </Panel>
+
+          <Panel title="Data details">
+            <div className="space-y-3">
+              <MetadataInput label="Units" value={spec.data.units} limit={100} placeholder="e.g. People per 1,000 residents"
+                onChange={(units) => setSpec({ ...spec, data: { ...spec.data, units } })} />
+              <MetadataInput label="Date or period" value={spec.dataDate} limit={100} placeholder="e.g. January to June 2026"
+                onChange={(dataDate) => setSpec({ ...spec, dataDate })} />
+              <MetadataInput label="Data source" value={spec.dataSource} limit={240} placeholder="e.g. National statistics office, Table 4"
+                onChange={(dataSource) => setSpec({ ...spec, dataSource, furniture: { ...spec.furniture, source: true } })} />
             </div>
           </Panel>
 
@@ -301,6 +293,17 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
       <div className="mt-3">{children}</div>
     </div>
   );
+}
+
+function MetadataInput({ label, value, limit, placeholder, onChange }: {
+  label: string; value?: string; limit: number; placeholder: string; onChange: (value: string) => void;
+}) {
+  return <label className="block text-sm text-ink">
+    {label}
+    <input value={value ?? ""} maxLength={limit} placeholder={placeholder}
+      onChange={(event) => onChange(event.target.value.replace(/[\u2013\u2014]/g, " to "))}
+      className="mt-1 w-full rounded-md border border-line bg-paper px-2.5 py-2 text-sm" />
+  </label>;
 }
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {

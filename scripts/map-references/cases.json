@@ -1,0 +1,427 @@
+[
+  {
+    "id": "usa-counties",
+    "title": "Population of selected US counties",
+    "geography": {
+      "level": "admin2",
+      "region": "United States"
+    },
+    "destination": "report",
+    "orientation": "landscape",
+    "mapType": "choropleth",
+    "source": "US Census Bureau, Vintage 2024 county population estimates",
+    "sourceUrl": "https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/counties/totals/co-est2024-alldata.csv",
+    "period": "July 2024",
+    "units": "Residents",
+    "rows": [
+      {
+        "place": "Washington County",
+        "value": 611272
+      },
+      {
+        "place": "Multnomah",
+        "value": 795897
+      },
+      {
+        "place": "Maricopa",
+        "value": 4673096
+      },
+      {
+        "place": "Los Angeles",
+        "value": 9757179
+      }
+    ],
+    "data": {
+      "nameField": "place",
+      "valueField": "value"
+    },
+    "correction": {
+      "index": 0,
+      "desired": "Washington",
+      "near": [
+        -123,
+        45.55
+      ]
+    },
+    "checks": {
+      "statuses": [
+        "ambiguous",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "labels": [
+        "Washington · 611,272",
+        "No data"
+      ],
+      "value": [
+        0,
+        611272
+      ]
+    }
+  },
+  {
+    "id": "nordic-population",
+    "title": "Population of five Nordic countries",
+    "geography": {
+      "level": "continent",
+      "region": "Nordics"
+    },
+    "destination": "report",
+    "orientation": "portrait",
+    "mapType": "choropleth",
+    "source": "World Bank, World Development Indicators",
+    "sourceUrl": "https://data.worldbank.org/indicator/SP.POP.TOTL",
+    "period": "2023",
+    "units": "Residents",
+    "rows": [
+      {
+        "place": "Denmark",
+        "value": 5946952
+      },
+      {
+        "place": "Iceland",
+        "value": 385663
+      },
+      {
+        "place": "Finland",
+        "value": 5583911
+      },
+      {
+        "place": "Norway",
+        "value": 5519601
+      },
+      {
+        "place": "Sweden",
+        "value": 10536632
+      }
+    ],
+    "data": {
+      "nameField": "place",
+      "valueField": "value"
+    },
+    "checks": {
+      "statuses": [
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "labels": [
+        "Sweden · 10,536,632"
+      ],
+      "value": [
+        4,
+        10536632
+      ]
+    }
+  },
+  {
+    "id": "asian-net-migration",
+    "title": "Net migration in selected Asian countries",
+    "geography": {
+      "level": "continent",
+      "region": "Asia"
+    },
+    "destination": "briefing",
+    "mapType": "proportional_symbol",
+    "source": "World Bank, World Development Indicators",
+    "sourceUrl": "https://data.worldbank.org/indicator/SM.POP.NETM",
+    "period": "2023",
+    "units": "People",
+    "rows": [
+      {
+        "place": "China",
+        "value": -567724
+      },
+      {
+        "place": "Japan",
+        "value": 175003
+      },
+      {
+        "place": "South Korea",
+        "value": 87800
+      },
+      {
+        "place": "Mongolia",
+        "value": 0
+      },
+      {
+        "place": "Philippines",
+        "value": -164284
+      },
+      {
+        "place": "Thailand",
+        "value": 19648
+      },
+      {
+        "place": "Vietnam",
+        "value": -81789
+      }
+    ],
+    "data": {
+      "nameField": "place",
+      "valueField": "value"
+    },
+    "checks": {
+      "statuses": [
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "labels": [
+        "China · −567,724",
+        "Mongolia · 0",
+        "Positive",
+        "Negative",
+        "Zero"
+      ],
+      "value": [
+        3,
+        0
+      ]
+    }
+  },
+  {
+    "id": "sao-paulo-places",
+    "title": "Selected cities around São Paulo",
+    "geography": {
+      "level": "city",
+      "region": "São Paulo"
+    },
+    "destination": "briefing",
+    "mapType": "point",
+    "source": "Natural Earth, 1:10m populated places",
+    "sourceUrl": "https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/",
+    "period": "Natural Earth v5.1.2",
+    "units": "City locations",
+    "data": {
+      "nameField": "place",
+      "latField": "latitude",
+      "lonField": "longitude",
+      "valueLabel": "Selected cities"
+    },
+    "rows": [
+      {
+        "place": "São Paulo",
+        "latitude": -23.557,
+        "longitude": -46.627
+      },
+      {
+        "place": "Santo André",
+        "latitude": -23.653,
+        "longitude": -46.528
+      },
+      {
+        "place": "Campinas",
+        "latitude": -22.898,
+        "longitude": -47.102
+      },
+      {
+        "place": "Sorocaba",
+        "latitude": -23.49,
+        "longitude": -47.47
+      },
+      {
+        "place": "Santos",
+        "latitude": -23.952,
+        "longitude": -46.335
+      },
+      {
+        "place": "São José dos Campos",
+        "latitude": -23.2,
+        "longitude": -45.88
+      },
+      {
+        "place": "Jundiaí",
+        "latitude": -23.2,
+        "longitude": -46.88
+      },
+      {
+        "place": "Bragança Paulista",
+        "latitude": -22.95,
+        "longitude": -46.55
+      },
+      {
+        "place": "Piracicaba",
+        "latitude": -22.71,
+        "longitude": -47.64
+      },
+      {
+        "place": "Americana",
+        "latitude": -22.75,
+        "longitude": -47.33
+      },
+      {
+        "place": "Limeira",
+        "latitude": -22.55,
+        "longitude": -47.4
+      },
+      {
+        "place": "Rio Claro",
+        "latitude": -22.41,
+        "longitude": -47.56
+      }
+    ],
+    "checks": {
+      "statuses": [
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "labels": [
+        "São Paulo",
+        "Santo André",
+        "Bragança Paulista"
+      ],
+      "value": [
+        0,
+        1
+      ]
+    }
+  },
+  {
+    "id": "caribbean-net-migration",
+    "title": "Net migration across selected Caribbean islands",
+    "geography": {
+      "level": "continent",
+      "region": "Caribbean"
+    },
+    "destination": "social",
+    "mapType": "choropleth",
+    "source": "World Bank, World Development Indicators",
+    "sourceUrl": "https://data.worldbank.org/indicator/SM.POP.NETM",
+    "period": "2023",
+    "units": "People",
+    "rows": [
+      {
+        "place": "Antigua and Barbuda",
+        "value": 0
+      },
+      {
+        "place": "Saint Kitts and Nevis",
+        "value": 0
+      },
+      {
+        "place": "Saint Vincent and the Grenadines",
+        "value": -784
+      },
+      {
+        "place": "Saint Lucia",
+        "value": 0
+      },
+      {
+        "place": "Trinidad and Tobago",
+        "value": 2126
+      },
+      {
+        "place": "Dominican Republic",
+        "value": -34915
+      },
+      {
+        "place": "Jamaica",
+        "value": -10003
+      }
+    ],
+    "data": {
+      "nameField": "place",
+      "valueField": "value"
+    },
+    "checks": {
+      "statuses": [
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "labels": [
+        "0 (measured)",
+        "No data",
+        "St. Vin. and Gren. · −784"
+      ],
+      "value": [
+        2,
+        -784
+      ]
+    }
+  },
+  {
+    "id": "east-african-population",
+    "title": "Population in selected East African countries",
+    "geography": {
+      "level": "continent",
+      "region": "East Africa"
+    },
+    "destination": "social",
+    "mapType": "choropleth",
+    "source": "World Bank, World Development Indicators",
+    "sourceUrl": "https://data.worldbank.org/indicator/SP.POP.TOTL",
+    "period": "2023",
+    "units": "Residents",
+    "rows": [
+      {
+        "place": "Kenya",
+        "value": 55339003
+      },
+      {
+        "place": "Uganda",
+        "value": 48656601
+      },
+      {
+        "place": "Tanzania",
+        "value": 66617606
+      },
+      {
+        "place": "Rwanda",
+        "value": 13954471
+      },
+      {
+        "place": "Burundi",
+        "value": 13689450
+      },
+      {
+        "place": "Eritrea",
+        "value": null
+      }
+    ],
+    "data": {
+      "nameField": "place",
+      "valueField": "value"
+    },
+    "checks": {
+      "statuses": [
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "matched",
+        "missing"
+      ],
+      "labels": [
+        "Kenya · 55,339,003",
+        "Eritrea · No data"
+      ],
+      "value": [
+        0,
+        55339003
+      ]
+    }
+  }
+]

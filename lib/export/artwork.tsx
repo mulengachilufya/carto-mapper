@@ -56,6 +56,9 @@ async function areas(spec: MapSpec, geo: FeatureCollection) {
 }
 
 export function pagePoints(page: MapSpec["page"]) {
+  if (page.destination === "briefing") return { width: 960, height: 540 };
+  if (page.destination === "social") return { width: 648, height: 810 };
+  if (page.destination === "report") page = { ...page, size: "A4" };
   const [short, long] = page.size === "Letter" ? [612, 792] : [595.28, 841.89];
   return page.orientation === "landscape" ? { width: long, height: short } : { width: short, height: long };
 }

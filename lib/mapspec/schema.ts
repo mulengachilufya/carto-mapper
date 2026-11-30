@@ -42,6 +42,7 @@ export const PALETTE_KINDS = ["sequential", "diverging", "qualitative"] as const
 export const CLASSIFICATIONS = ["quantile", "equal_interval", "jenks"] as const;
 export const PAGE_SIZES = ["A4", "Letter"] as const;
 export const ORIENTATIONS = ["portrait", "landscape"] as const;
+export const DESTINATIONS = ["report", "briefing", "social"] as const;
 export const MAP_LAYOUTS = ["centered", "feature", "report"] as const;
 
 export const FurnitureSchema = z.object({
@@ -77,6 +78,8 @@ export const MapSpecSchema = z.object({
   subtitle: z.string().optional(),
   caption: z.string().optional(),
   source: z.string().optional(),
+  dataSource: z.string().max(240).optional(),
+  dataDate: z.string().max(100).optional(),
 
   mapType: z.enum(MAP_TYPES).default("choropleth"),
   style: z.enum(MAP_STYLES).default("editorial"),
@@ -99,6 +102,7 @@ export const MapSpecSchema = z.object({
       categoryField: z.string().optional(),
       latField: z.string().optional(),
       lonField: z.string().optional(),
+      units: z.string().max(100).optional(),
       valueLabel: z.string().optional(), // legend title, e.g. "Patients / year"
       valueFormat: z.string().optional(), // d3-format string, e.g. ",", ".0%", "$,"
       illustrative: z.boolean().optional(), // no data given: the browser draws labelled sample values
@@ -140,9 +144,22 @@ export const MapSpecSchema = z.object({
     .object({
       size: z.enum(PAGE_SIZES).default("A4"),
       orientation: z.enum(ORIENTATIONS).default("landscape"),
+      destination: z.enum(DESTINATIONS).optional(),
       layout: z.enum(MAP_LAYOUTS).default("centered"),
     })
     .prefault({ size: "A4", orientation: "landscape" }),
+
+  /** Explicit corrections to uploaded rows, scoped to the original input and geography. */
+  placeCorrections: z.record(z.string(), z.object({
+    input: z.string(),
+    scope: z.string(),
+    boundary: z.string(),
+  })).optional(),
+  coordinateCorrections: z.record(z.string(), z.object({
+    input: z.string(),
+    lat: z.number().min(-90).max(90),
+    lon: z.number().min(-180).max(180),
+  })).optional(),
 
   // User branding, title is above; these sit on the map.
   branding: z
