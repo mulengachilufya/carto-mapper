@@ -1,0 +1,38 @@
+.workspace {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(180deg, #f4f8f6, var(--paper) 65rem);
+}
+
+.workspace::before,
+.workspace::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: min(54rem, 100%);
+  pointer-events: none;
+  opacity: 0.65;
+  animation: glow 14s ease-in-out infinite alternate;
+}
+
+.workspace::before {
+  background: radial-gradient(ellipse 78% 68% at 5% 15%, #c9e7da, transparent 74%);
+}
+
+.workspace::after {
+  background: radial-gradient(ellipse 68% 64% at 95% 40%, #d5ebf1, transparent 72%);
+  animation-direction: alternate-reverse;
+}
+
+@keyframes glow {
+  from { opacity: 0.48; }
+  to { opacity: 0.92; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace::before,
+  .workspace::after {
+    animation: none;
+  }
+}
