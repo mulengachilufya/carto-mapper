@@ -259,7 +259,7 @@ export async function researchMap(brief: Brief, signal: AbortSignal): Promise<Re
   if (reference) return reference;
   if (!process.env.ANTHROPIC_API_KEY) return null;
 
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 24_000, maxRetries: 0 });
+  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 48_000, maxRetries: 0 });
   try {
     const result = await client.messages.create({
       model: "claude-sonnet-4-6",

@@ -13,8 +13,8 @@ import { asCoordinate } from "@/lib/data/parse";
 import { localPointBounds } from "@/lib/cartography/geo";
 
 export const runtime = "nodejs";
-// The AI designer answers within ~22 s (then falls back to the rules engine).
-export const maxDuration = 30;
+// Keep cited research within the platform’s 60-second synchronous limit.
+export const maxDuration = 57;
 
 export async function POST(req: Request) {
   let body: Record<string, unknown>;
