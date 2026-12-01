@@ -36,6 +36,7 @@ export function chooseProjection(
 
   if (h.includes("mercator") || level === "city") {
     projection = geoMercator();
+    if (lon1Raw < lon0) projection.rotate([-lonC, 0]);
   } else if (h.includes("equalearth") || h.includes("equal_earth") || level === "world") {
     projection = geoEqualEarth();
   } else if (h.includes("azimuthal") || level === "continent") {

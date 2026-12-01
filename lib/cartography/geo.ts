@@ -1,5 +1,5 @@
 import { feature, neighbors } from "topojson-client";
-import { geoArea, geoCentroid } from "d3-geo";
+import { geoArea, geoBounds, geoCentroid } from "d3-geo";
 import type { Feature, FeatureCollection, Geometry, MultiPolygon, Polygon } from "geojson";
 
 export interface CountryProps {
@@ -235,6 +235,24 @@ export function continentBBoxPolygon(name: string): Feature<Polygon> | null {
 export interface LatLon {
   lat: number;
   lon: number;
+}
+
+/** A few kilometres across, regardless of the country or the antimeridian. */
+export function localPointBounds(points: LatLon[]): [number, number, number, number] | null {
+  if (!points.length || points.some(({ lat }) => Math.abs(lat) >= 89.9)) return null;
+  const [[west, south], [eastWrapped, north]] = geoBounds({
+    type: "MultiPoint", coordinates: points.map(({ lon, lat }) => [lon, lat]),
+  });
+  const east = eastWrapped < west ? eastWrapped + 360 : eastWrapped;
+  return east - west <= 0.1 && north - south <= 0.1 ? [west, south, east, north] : null;
+}
+
+export function localPointFrame(points: LatLon[]) {
+  const bounds = localPointBounds(points);
+  if (!bounds) return null;
+  const [west, south, east, north] = bounds;
+  const p = Math.max((east - west) * 0.18, (north - south) * 0.18, 0.0006);
+  return bboxPolygon(west - p, Math.max(-89.99, south - p), east + p, Math.min(89.99, north + p));
 }
 
 /** Padded bounding box around a set of points (for point/city maps). */

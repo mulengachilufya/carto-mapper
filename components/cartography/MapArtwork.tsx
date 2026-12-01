@@ -12,6 +12,7 @@ import {
   findCountry,
   continentBBoxPolygon,
   pointsBBoxPolygon,
+  localPointFrame,
   normalizeName,
   mainParts,
   type CountryFeature,
@@ -328,7 +329,7 @@ export function buildMap(
   }
   else if (isFootprint && footprintFeatures.length)
     fitObject = { type: "FeatureCollection", features: footprintFeatures } as unknown as GeoPermissibleObjects;
-  else if (rawPoints.length) fitObject = pointsBBoxPolygon(rawPoints) ?? { type: "Sphere" };
+  else if (rawPoints.length) fitObject = (level === "city" ? localPointFrame(rawPoints) : null) ?? pointsBBoxPolygon(rawPoints) ?? { type: "Sphere" };
   else if (isChoropleth && valueByKey.size)
     fitObject = {
       type: "FeatureCollection",

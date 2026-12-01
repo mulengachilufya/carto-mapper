@@ -216,7 +216,9 @@ export function design(f: Facts): Design {
   // The place for the title: the resolved region, or a city/area named in the brief ("in Seoul").
   const place = region && region !== "World" ? region : placePhrase(brief.text);
   const unitSingular = brief.units && brief.units.level !== "points" ? brief.units.singular : level === "admin2" ? "District" : level === "admin1" ? "Province" : "Country";
-  const metric = roles.valueField && !GENERIC.test(roles.valueField) ? titleOf(roles.valueField) : brief.theme?.label;
+  const locator = mapType === "point" || mapType === "categorical_point";
+  const metric = roles.valueField && !GENERIC.test(roles.valueField) ? titleOf(roles.valueField)
+    : locator ? undefined : brief.theme?.label;
   // "Cases per 1,000" says nothing on its own; the brief says which disease.
   const disease = brief.text.match(/\b(malaria|cholera|measles|dengue|mpox|ebola|tuberculosis|tb|hiv|covid(?:-19)?|typhoid|polio)\b/i)?.[1];
   const metricT = metric && disease && !new RegExp(disease, "i").test(metric) ? `${disease.length <= 3 ? disease.toUpperCase() : cap(disease.toLowerCase())} ${metric}` : metric;
@@ -236,7 +238,7 @@ export function design(f: Facts): Design {
   if (yearInTitle) title = `${title}, ${brief.year}`;
   const subtitleParts = [
     rows && mapType === "footprint" ? list(brief.countries) : null,
-    brief.theme?.unit && mapType !== "reference" && !roles.valueField ? brief.theme.unit : null,
+    brief.theme?.unit && !locator && mapType !== "reference" && !roles.valueField ? brief.theme.unit : null,
     yearInTitle ? null : brief.year,
     illustrative ? "Illustrative data. Replace with your own" : null,
   ].filter(Boolean);
@@ -285,11 +287,11 @@ export function design(f: Facts): Design {
 /** What the sites are, in the brief's own words ("Refugee Settlements", "Coffee Cooperatives"). */
 function subjectOf(b: Brief): string | null {
   const nouns =
-    "health facilities|facilities|clinics|hospitals|health posts|schools|universities|offices|branches|stores|shops|outlets|depots|warehouses|boreholes|wells|water points|mines|mining operations|operations|projects|stations|camps|settlements|cooperatives|farms|plants|sites|locations|hubs|agents|churches|congregations|hotels|lodges|parks|venues|clubs|towers|universit\\w*|colleges|campuses|airports|ports|restaurants|cafes|coffee shops|bars|gyms|studios|banks|atms|pharmacies|factories|museums|stadiums|mosques|temples|markets|malls|showrooms|dealerships|embassies|chargers|charging points|resorts";
+    "health facilities|facilities|clinics|hospitals|health posts|schools|universities|offices|branches|stores|shops|outlets|depots|warehouses|boreholes|wells|water points|mines|mining operations|operations|projects|stations|camps|settlements|cooperatives|farm sites|farm assets|farms?|campgrounds?|campsites?|trailheads?|ranches?|barns?|gates?|plants|sites|locations|hubs|agents|churches|congregations|hotels|lodges|parks|venues|clubs|towers|universit\\w*|colleges|campuses|airports|ports|restaurants|cafes|coffee shops|bars|gyms|studios|banks|atms|pharmacies|factories|museums|stadiums|mosques|temples|markets|malls|showrooms|dealerships|embassies|chargers|charging points|resorts";
   const m = b.text.match(new RegExp(`\\b((?:[a-z][a-z-]+\\s){0,2}?)(${nouns})\\b`, "i"));
   if (!m) return null;
   // Keep a describing word or two ("refugee settlements", "coffee cooperatives"), never filler.
-  const lead = m[1].trim().split(/\s+/).filter((w) => w && !/^(our|the|all|my|new|proposed|of|in|by|and|a|an)$/i.test(w));
+  const lead = m[1].trim().split(/\s+/).filter((w) => w && !/^(our|the|all|my|new|proposed|of|in|by|and|a|an|show|map|plot|mark|display|highlight)$/i.test(w));
   // Spell the noun properly even when the brief didn't ("universites" → "Universities").
   const noun = /^universit/i.test(m[2]) ? "universities" : m[2];
   return titleOf([...lead, noun].join(" "));

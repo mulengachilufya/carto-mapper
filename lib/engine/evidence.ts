@@ -1,9 +1,12 @@
 import { asCoordinate, asNumber, type ColumnRoles, type ParsedTable } from "@/lib/data/parse";
 import type { Brief } from "./brief";
+import { needsPrivateData } from "./research-intent";
 
 /** Return the missing input for a factual map before calling the designer or saving it. */
 export function missingMapInput(brief: Brief, table?: ParsedTable | null, roles?: ColumnRoles): string | null {
   if (!table?.rows.length) {
+    if (needsPrivateData(brief.text) && brief.intent !== "footprint")
+      return "Add a list of places or coordinates from your site. Public sources can't identify the layout of an unspecified property or business.";
     if (brief.intent === "reference" || (brief.intent === "footprint" && brief.countries.length)) return null;
     return brief.intent === "thematic"
       ? "Add a table with places and the values you want to map."

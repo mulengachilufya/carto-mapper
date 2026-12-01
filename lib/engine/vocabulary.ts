@@ -23,7 +23,7 @@ export const UNIT_WORDS: { re: RegExp; level: UnitLevel; singular: string; plura
   { re: /\bconstituenc(?:y|ies)\b/, level: "admin2", singular: "Constituency", plural: "Constituencies" },
   { re: /\blgas?\b|\blocal government areas?\b/, level: "admin2", singular: "LGA", plural: "LGAs" },
   { re: /\bcountries\b|\bnations\b|\bcountry\b|\bnational\b|\bmember states\b/, level: "countries", singular: "Country", plural: "Countries" },
-  { re: /\b(sites?|locations?|facilit(?:y|ies)|clinics?|hospitals?|schools?|offices?|boreholes?|wells?|mines?|cities|towns?|villages?|stations?|branches?|stores?|shops?|projects?|points?|camps?|universit\w*|colleges?|campus(?:es)?|airports?|ports?|harbou?rs?|hotels?|resorts?|restaurants?|caf[eé]s?|coffee shops?|bars?|gyms?|studios?|banks?|atms?|pharmac(?:y|ies)|factor(?:y|ies)|plants?|warehouses?|depots?|chargers?|charging points?|museums?|stadiums?|churches|mosques?|temples?|markets?|malls?|showrooms?|dealerships?|embassies|embassy|headquarters|hqs?)\b/, level: "points", singular: "Site", plural: "Sites" },
+  { re: /\b(sites?|locations?|facilit(?:y|ies)|clinics?|hospitals?|schools?|offices?|boreholes?|wells?|mines?|cities|towns?|villages?|stations?|branches?|stores?|shops?|projects?|points?|camps?|campgrounds?|campsites?|farms?|ranches?|trailheads?|barns?|gates?|universit\w*|colleges?|campus(?:es)?|airports?|ports?|harbou?rs?|hotels?|resorts?|restaurants?|caf[eé]s?|coffee shops?|bars?|gyms?|studios?|banks?|atms?|pharmac(?:y|ies)|factor(?:y|ies)|plants?|warehouses?|depots?|chargers?|charging points?|museums?|stadiums?|churches|mosques?|temples?|markets?|malls?|showrooms?|dealerships?|embassies|embassy|headquarters|hqs?)\b/, level: "points", singular: "Site", plural: "Sites" },
 ];
 
 /**

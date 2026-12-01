@@ -119,3 +119,30 @@ test("A research instruction sent as a legacy place row does not make a country 
   assert.equal(spec.dataDate, "2025 UN estimate");
   assert.equal(spec.mapType, "proportional_symbol");
 });
+
+
+test("Uploaded farm waypoints in New Zealand use their local extent", async () => {
+  const rows = [
+    { place: "Barn", latitude: -43.55, longitude: 172.48 },
+    { place: "Water tank", latitude: -43.551, longitude: 172.483 },
+    { place: "Main gate", latitude: -43.553, longitude: 172.477 },
+  ];
+  const { spec } = await plan({
+    vibe: "Show our farm sites in New Zealand",
+    table: { columns: Object.keys(rows[0]), rows, rowCount: rows.length },
+    roles: { nameField: "place", latField: "latitude", lonField: "longitude" },
+  });
+  assert.equal(spec.mapType, "point");
+  assert.equal(spec.geography.level, "city");
+  assert.equal(spec.geography.region, undefined);
+  assert.equal(spec.furniture.scalebar, true);
+  assert.equal(spec.title, "Farm Sites in New Zealand");
+  assert.equal(spec.data.valueLabel, undefined);
+  assert.doesNotMatch(spec.subtitle ?? "", /t\/ha/);
+  assert.equal(spec.research, undefined);
+});
+
+test("A private campground brief requests site coordinates and does not guess a layout", async () => {
+  const result = await plan({ vibe: "Map my campground in Canada", researchRequested: true }, 422);
+  assert.match(result.message, /places or coordinates from your site/);
+});

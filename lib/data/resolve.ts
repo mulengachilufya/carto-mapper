@@ -9,6 +9,7 @@ import {
   countryIso,
   findCountry,
   loadSubdivisions,
+  localPointBounds,
   matchFeature,
   type CountryFeature,
 } from "@/lib/cartography/geo";
@@ -202,6 +203,7 @@ function locate(geo: FeatureCollection, pts: [number, number][]): { level: GeoLe
     if (hit) counts.set(hit.f, (counts.get(hit.f) ?? 0) + 1);
   }
   const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (localPointBounds(pts.map(([lon, lat]) => ({ lon, lat })))) return { level: "city", country: top?.[0].properties.name };
   if (top && top[1] >= sample.length * 0.8) return { level: "country", region: top[0].properties.name, country: top[0].properties.name };
   // Spread across countries: frame the points themselves (continent-style projection).
   return { level: "continent", region: undefined };

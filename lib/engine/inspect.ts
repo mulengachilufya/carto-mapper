@@ -36,7 +36,7 @@ export function inspect(input: MapSpec, ctx: InspectContext): { spec: MapSpec; f
   const wantLevel = ref.geography.level;
   const wantRegion = ref.geography.region;
   const explicit = Boolean(ctx.resolved || ctx.brief.place || ctx.brief.countries.length > 1);
-  if (explicit && (!same(s.geography.region, wantRegion) || geoRank(s.geography.level) !== geoRank(wantLevel))) {
+  if (explicit && (!same(s.geography.region, wantRegion) || s.geography.level !== wantLevel)) {
     const was = `${s.geography.level}${s.geography.region ? ` / ${s.geography.region}` : ""}`;
     s.geography = { ...s.geography, level: wantLevel, region: wantRegion };
     fix("Q1", "Geography", `${wantRegion ?? "World"} (${wantLevel})`, `The design framed ${was}, but ${ctx.resolved ? "your data is about" : "you asked for"} ${wantRegion ?? "the world"}${wantLevel === "admin1" ? " at first-level units" : wantLevel === "admin2" ? " at district level" : ""}.`);
@@ -149,9 +149,4 @@ export function inspect(input: MapSpec, ctx: InspectContext): { spec: MapSpec; f
   }
 
   return { spec: parseMapSpec(s), fixes };
-}
-
-/** admin levels that the renderer draws the same way count as one. */
-function geoRank(level: string): string {
-  return level === "city" ? "country" : level;
 }

@@ -9,6 +9,8 @@ import { parseMapSpec, MAP_TYPES, MAP_STYLES, GEO_LEVELS, type Decision, type Ma
 import { paletteKind, PALETTES_BY_KIND } from "@/lib/cartography/palettes";
 import { accountsEnabled, getCurrentUser, getServiceSupabase } from "@/lib/supabase/server";
 import { getOwnJob, type JobRow } from "@/lib/jobs";
+import { asCoordinate } from "@/lib/data/parse";
+import { localPointBounds } from "@/lib/cartography/geo";
 
 export const runtime = "nodejs";
 // The AI designer answers within ~22 s (then falls back to the rules engine).
@@ -76,6 +78,17 @@ export async function POST(req: Request) {
     input.geography = research.geography;
   }
 
+  if (!revision && !research && input.roles?.latField && input.roles.lonField &&
+      (!input.geography || input.geography.level === "country" || input.geography.level === "city")) {
+    const { latField, lonField } = input.roles;
+    const points = input.table?.rows.slice(0, 5000).flatMap((row) => {
+      const lat = asCoordinate(row[latField]);
+      const lon = asCoordinate(row[lonField]);
+      return lat !== null && lon !== null && Math.abs(lat) < 89.9 && Math.abs(lon) <= 180 ? [{ lat, lon }] : [];
+    }) ?? [];
+    if (localPointBounds(points)) input.geography = { level: "city" };
+  }
+
   // The engine designs from verified rows and the brief.
   const facts = { table: input.table, roles: input.roles, resolved: input.geography, userTitle };
   const run = plan({ ...facts, prompt: input.vibe ?? "" });
@@ -98,7 +111,8 @@ export async function POST(req: Request) {
   let rationale: unknown = null;
   let aiDecisions: Decision[] | undefined;
   try {
-    if (hasAnthropic() && !research && !previousResearch) {
+    const localLocator = input.geography?.level === "city" && Boolean(input.roles?.latField && input.roles.lonField) && !input.roles?.valueField;
+    if (hasAnthropic() && !research && !previousResearch && !localLocator) {
       const d = await generateMapSpecWithClaude(input, revision, { brief: run.brief, spec: baseline });
       spec = d.spec;
       rationale = d.rationale;

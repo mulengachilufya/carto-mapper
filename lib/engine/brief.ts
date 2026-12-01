@@ -54,7 +54,7 @@ const DEMONYMS: Record<string, string> = {
   zambian: "Zambia", malawian: "Malawi", kenyan: "Kenya", ugandan: "Uganda", tanzanian: "Tanzania",
   zimbabwean: "Zimbabwe", nigerian: "Nigeria", ghanaian: "Ghana", "south african": "South Africa",
   brazilian: "Brazil", peruvian: "Peru", colombian: "Colombia", mexican: "Mexico", argentine: "Argentina",
-  canadian: "Canada", american: "United States", british: "United Kingdom", french: "France",
+  canadian: "Canada", british: "United Kingdom", french: "France",
   german: "Germany", italian: "Italy", spanish: "Spain", japanese: "Japan", indian: "India",
   indonesian: "Indonesia", filipino: "Philippines", australian: "Australia", vietnamese: "Vietnam",
 };
@@ -129,9 +129,11 @@ export function readBrief(text: string, opts: { hasData?: boolean } = {}): Brief
   const illustrative = /\billustrative\b|\bsample data\b|\bexample data\b|\bdummy\b|\bfake data\b/.test(t);
 
   // What kind of map
+  const locator = /\b(?:sites?|locations?|waypoints?|amenities|facilities|campgrounds?|campsites?|farms?|barns?|gates?)\b/.test(t) &&
+    !/\b(?:rates?|counts?|totals?|share|percent(?:age)?|average|median|density|yield|output|sales|population|capacity|production|by value|by size)\b/.test(t);
   let intent: Intent;
   if (/where we work|our presence|countries we|operate in|our footprint|member states|highlight/.test(t)) intent = "footprint";
-  else if (units?.level === "points" && !theme) intent = "locations";
+  else if (units?.level === "points" && (!theme || locator)) intent = "locations";
   else if (theme && theme.id !== "physical") intent = "thematic";
   else if (opts.hasData) intent = "thematic";
   else intent = "reference";
