@@ -13,21 +13,23 @@ let pending: Promise<Gazetteer | null> | null = null;
 export function loadGazetteer(baseUrl = ""): Promise<Gazetteer | null> {
   pending ??= fetch(`${baseUrl}/geodata/atlas/places.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-    .then((places: GazetteerPlace[]) => {
-      const byName = new Map<string, GazetteerPlace[]>();
-      for (const p of places) {
-        for (const key of keysFor(p[0])) {
-          if (!byName.has(key)) byName.set(key, []);
-          byName.get(key)!.push(p);
-        }
-      }
-      return { byName };
-    })
+    .then(gazetteerFromPlaces)
     .catch(() => {
       pending = null;
       return null;
     });
   return pending;
+}
+
+export function gazetteerFromPlaces(places: GazetteerPlace[]): Gazetteer {
+  const byName = new Map<string, GazetteerPlace[]>();
+  for (const p of places) {
+    for (const key of keysFor(p[0])) {
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key)!.push(p);
+    }
+  }
+  return { byName };
 }
 
 function keysFor(name: string): string[] {

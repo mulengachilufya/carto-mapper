@@ -118,6 +118,17 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
           <div className="overflow-hidden rounded-xl border border-line bg-paper shadow-sm">
             {previewImage}
           </div>
+          {spec.research && (
+            <details open className="mt-4 rounded-lg border border-line bg-paper px-4 py-3 text-sm">
+              <summary className="cursor-pointer font-medium text-ink">Research and sources</summary>
+              <p className="mt-2 leading-relaxed text-muted">{spec.research.method}</p>
+              <ul className="mt-2 space-y-1.5">
+                {spec.research.sources.map(({ title, url }) => (
+                  <li key={url}><a href={url} target="_blank" rel="noreferrer" className="text-accent underline">{title}</a></li>
+                ))}
+              </ul>
+            </details>
+          )}
           <MatchReview geo={geo} spec={spec} rows={data} setSpec={setSpec} />
           {spec.decisions?.length ? (
             <DecisionLog decisions={spec.decisions} />

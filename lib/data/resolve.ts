@@ -15,8 +15,9 @@ import {
 import { subdivisionMatcher } from "@/lib/cartography/join";
 import { geocode, loadGazetteer } from "@/lib/cartography/gazetteer";
 import { detectPlace } from "@/lib/mapspec/generate";
+import { readBrief } from "@/lib/engine/brief";
 
-export type PlaceKind = "countries" | "provinces" | "districts" | "towns" | "coordinates";
+export type PlaceKind = "countries" | "provinces" | "districts" | "towns" | "coordinates" | "unresolved";
 
 export interface Reading {
   kind: PlaceKind;
@@ -40,7 +41,7 @@ export interface Resolution {
   roles: ColumnRoles;
 }
 
-const KIND_LEVEL: Record<Exclude<PlaceKind, "coordinates" | "towns">, GeoLevel> = {
+const KIND_LEVEL: Record<Exclude<PlaceKind, "coordinates" | "towns" | "unresolved">, GeoLevel> = {
   countries: "world",
   provinces: "admin1",
   districts: "admin2",
@@ -124,13 +125,22 @@ export async function resolvePlaces(
     { kind: "provinces" as const, matched: provinceHits.length, total: unique.length, country: candidate },
     { kind: "districts" as const, matched: districtHits.length, total: unique.length, country: candidate },
     { kind: "towns" as const, matched: townOf.size, total: unique.length, country: candidate },
-  ].filter((r) => r.matched > 0 || r.kind === "countries");
+  ].filter((r) => r.matched > 0);
+
+  if (!readings.length) {
+    return {
+      reading: { kind: "unresolved", matched: 0, total: unique.length },
+      alternatives: [], unmatched: unique, rowMatched: names.map(() => false),
+      level: fromPrompt.level ?? "city", region: fromPrompt.region, table, roles,
+    };
+  }
 
   // Best reading: the user's choice, else most matches. Ties go countries → provinces →
   // towns → districts: many districts share their town's name, and a list of places
   // more often means sites than district boundaries.
   const order: PlaceKind[] = ["countries", "provinces", "towns", "districts"];
-  const preferred = fromPrompt.level === "admin2" ? "districts" : fromPrompt.level === "admin1" ? "provinces" : undefined;
+  const unit = ctx.prompt ? readBrief(ctx.prompt).units?.level : undefined;
+  const preferred = unit === "points" ? "towns" : unit === "admin2" ? "districts" : unit === "admin1" ? "provinces" : undefined;
   const reading =
     readings.find((r) => r.kind === (ctx.prefer ?? preferred) && r.matched > 0) ??
     [...readings].sort((a, b) => b.matched - a.matched || order.indexOf(a.kind) - order.indexOf(b.kind))[0];

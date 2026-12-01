@@ -4,6 +4,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pdfkit", "svg-to-pdfkit", "@resvg/resvg-js"],
   outputFileTracingIncludes: {
     "/api/maps/**": ["./public/geodata/**/*", "./node_modules/react-dom/**/*", "./node_modules/react/**/*"],
+    "/api/generate-spec": ["./public/geodata/countries-50m.json", "./public/geodata/atlas/places.json", "./public/geodata/subdivisions/*.json"],
   },
 };
 

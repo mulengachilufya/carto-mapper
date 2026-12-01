@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { applyRevisionHeuristic, type GenerateInput } from "@/lib/mapspec/generate";
-import { plan, finalize, noDash } from "@/lib/engine";
+import { plan, finalize, noDash, readBrief } from "@/lib/engine";
+import { researchMap } from "@/lib/engine/research";
+import { isResearchInstruction, wantsResearch } from "@/lib/engine/research-intent";
 import { missingMapInput } from "@/lib/engine/evidence";
 import { generateMapSpecWithClaude, hasAnthropic } from "@/lib/mapspec/claude";
 import { parseMapSpec, MAP_TYPES, MAP_STYLES, GEO_LEVELS, type Decision, type MapSpec } from "@/lib/mapspec/schema";
@@ -50,16 +52,45 @@ export async function POST(req: Request) {
       }
     : undefined;
 
-  // The engine: read the brief, design by the rulebook, let the AI refine, check everything.
+  let explicitResearch = body.researchRequested === true;
+  if (revision && existing) {
+    input.table = existing.uploaded_data ? { ...existing.uploaded_data, rowCount: existing.uploaded_data.rows.length } : null;
+    input.roles = existing.uploaded_data?.roles ?? revision.previousSpec.data;
+  } else if (input.table?.rows.length === 1 && input.roles?.nameField &&
+      !input.roles.valueField && !input.roles.latField && !input.roles.lonField &&
+      isResearchInstruction(String(input.table.rows[0][input.roles.nameField] ?? ""))) {
+    explicitResearch = true;
+    input.table = null;
+    input.roles = {};
+    input.geography = undefined;
+  }
+
   const userTitle = body.title ? String(body.title).trim() || undefined : undefined;
+  const brief = readBrief(input.vibe ?? "", { hasData: Boolean(input.table?.rows.length) });
+  const needsResearch = !revision && !input.table?.rows.length && wantsResearch(brief, explicitResearch) &&
+    !(brief.intent === "footprint" && brief.countries.length > 1 && !brief.units);
+  const research = needsResearch ? await researchMap(brief, req.signal) : null;
+  if (research) {
+    input.table = research.table;
+    input.roles = research.roles;
+    input.geography = research.geography;
+  }
+
+  // The engine designs from verified rows and the brief.
   const facts = { table: input.table, roles: input.roles, resolved: input.geography, userTitle };
   const run = plan({ ...facts, prompt: input.vibe ?? "" });
   const lockedType =
-    !revision && body.mapTypeLocked && typeof body.mapType === "string" && (MAP_TYPES as readonly string[]).includes(body.mapType)
+    !research && !revision && body.mapTypeLocked && typeof body.mapType === "string" && (MAP_TYPES as readonly string[]).includes(body.mapType)
       ? (body.mapType as MapSpec["mapType"])
       : undefined;
-  const missing = missingMapInput(run.brief, input.table, input.roles);
-  if (missing) return NextResponse.json({ error: "needsData", message: missing }, { status: 422 });
+  const previousResearch = revision?.previousSpec.research;
+  const missing = research || (previousResearch && input.table?.rows.length) ? null : missingMapInput(run.brief, input.table, input.roles);
+  if (missing || (needsResearch && !research)) return NextResponse.json({
+    error: "needsData",
+    message: needsResearch
+      ? `We couldn't verify enough public data for this brief. Try naming a metric, date or source. ${missing ?? "You can also add data directly."}`
+      : missing,
+  }, { status: 422 });
   const baseline = lockedType && (input.table?.rows.length || lockedType === "reference") ? parseMapSpec({ ...run.plan.spec, mapType: lockedType }) : run.plan.spec;
 
   let spec: MapSpec;
@@ -67,7 +98,7 @@ export async function POST(req: Request) {
   let rationale: unknown = null;
   let aiDecisions: Decision[] | undefined;
   try {
-    if (hasAnthropic()) {
+    if (hasAnthropic() && !research && !previousResearch) {
       const d = await generateMapSpecWithClaude(input, revision, { brief: run.brief, spec: baseline });
       spec = d.spec;
       rationale = d.rationale;
@@ -125,6 +156,30 @@ export async function POST(req: Request) {
   else if (f && typeof f.title === "string" && typeof f.text === "string" && FONT.test(f.title) && FONT.test(f.text))
     spec = parseMapSpec({ ...spec, typography: { title: f.title, text: f.text } });
 
+  if (research) {
+    spec = parseMapSpec({
+      ...spec,
+      mapType: baseline.mapType, geography: research.geography,
+      title: userTitle ? noDash(userTitle) : research.title, subtitle: research.subtitle,
+      dataDate: research.date, dataSource: research.research.sources.map((source) => source.title).join(" · ").slice(0, 240),
+      research: research.research, caption: research.research.method,
+      source: ["Boundaries: Natural Earth", research.locationAttribution].filter(Boolean).join(" · "),
+      furniture: { ...spec.furniture, caption: true, source: true, labels: true },
+      data: { ...spec.data, valueLabel: research.label, valueFormat: research.valueFormat ?? ",~g" },
+      decisions: [...(spec.decisions ?? []).filter(({ topic }) => topic !== "Title" && topic !== "Geography"),
+        { rule: "D1", topic: "Research", choice: research.label, because: research.research.method, by: "data" }],
+    });
+  } else if (revision && previousResearch) {
+    const previous = revision.previousSpec;
+    spec = parseMapSpec({
+      ...spec, research: previousResearch, data: previous.data, mapType: previous.mapType,
+      dataDate: previous.dataDate, dataSource: previous.dataSource, source: previous.source,
+      caption: previous.caption, subtitle: previous.subtitle, title: titleAsked ? spec.title : previous.title,
+      decisions: [...(spec.decisions ?? []).filter(({ topic }) => topic !== "Title"),
+        { rule: "D1", topic: "Research", choice: previous.data.valueLabel ?? "Public sources", because: previousResearch.method, by: "data" }],
+    });
+  }
+
   // The look and colours picked in the wizard always win.
   const look = typeof body.look === "string" && (MAP_STYLES as readonly string[]).includes(body.look) ? (body.look as MapSpec["style"]) : undefined;
   const pal =
@@ -142,7 +197,7 @@ export async function POST(req: Request) {
     });
   }
   // Rows implied by the brief itself ("where we work: Kenya, Uganda, Tanzania").
-  const rows = !input.table?.rows.length ? run.plan.rows ?? null : null;
+  const impliedRows = !input.table?.rows.length ? run.plan.rows ?? null : null;
 
   // Both first drafts and revisions persist before the response. Payment belongs to the UUID.
   let savedId = existing?.id ?? null;
@@ -155,8 +210,8 @@ export async function POST(req: Request) {
       answers: input.answers ?? {},
       uploaded_data: input.table
         ? { ...input.table, rowCount: Math.min(input.table.rows.length, 5000), rows: input.table.rows.slice(0, 5000), roles: input.roles }
-        : rows
-          ? { columns: ["Country"], rows, rowCount: rows.length, roles: { nameField: "Country" } }
+        : impliedRows
+          ? { columns: ["Country"], rows: impliedRows, rowCount: impliedRows.length, roles: { nameField: "Country" } }
           : null,
       map_spec: spec,
     };
@@ -170,7 +225,7 @@ export async function POST(req: Request) {
     savedId = result.data.id;
   }
 
-  return NextResponse.json({ spec, mapId: savedId, jobId: savedId, engine, rationale, rows });
+  return NextResponse.json({ spec, mapId: savedId, jobId: savedId, engine, rationale, rows: research?.table.rows ?? impliedRows, researchedTable: research?.table, researchedRoles: research?.roles });
 }
 
 /** A title states what and where, in the third person. No questions, no pitch, no "map of". */

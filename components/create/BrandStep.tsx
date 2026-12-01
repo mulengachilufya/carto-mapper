@@ -14,12 +14,13 @@ interface Props extends Brand {
   onBack: () => void;
   onGenerate: () => void;
   generating: boolean;
+  researching?: boolean;
 }
 
 const INPUT =
   "w-full rounded-lg border border-line bg-paper px-3.5 py-2.5 text-[15px] outline-none focus:border-accent focus:ring-1 focus:ring-accent";
 
-export function BrandStep({ title, organisation, logoDataUrl, notes, onChange, onBack, onGenerate, generating }: Props) {
+export function BrandStep({ title, organisation, logoDataUrl, notes, onChange, onBack, onGenerate, generating, researching }: Props) {
   const onLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -86,7 +87,7 @@ export function BrandStep({ title, organisation, logoDataUrl, notes, onChange, o
       <div className="mt-8 flex items-center justify-between">
         <Button onClick={onBack} variant="ghost">← Back</Button>
         <Button onClick={onGenerate} disabled={generating} size="lg">
-          {generating ? "Designing your map…" : "Generate my map"}
+          {generating ? (researching ? "Researching and designing your map…" : "Designing your map…") : "Generate my map"}
         </Button>
       </div>
     </div>

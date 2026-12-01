@@ -767,7 +767,7 @@ export function buildMap(
   // ── Point labels (locator maps) ──
   const labels =
     spec.mapType !== "dot" && symbols.length <= (spec.mapType === "point" ? 40 : 16)
-      ? placeLabels(symbols, pointLabelSize, frame, [legendRect, northRect, scaleRect].filter((r): r is Rect => r !== null), k)
+      ? placeLabels(symbols, pointLabelSize, frame, [legendRect, northRect, scaleRect].filter((r): r is Rect => r !== null), k, Boolean(spec.research))
       : [];
 
   // Reference plates name every unit, largest first, in spaced capitals (districts in
@@ -901,33 +901,54 @@ function invertChecked(proj: GeoProjection, x: number, y: number): [number, numb
   return ll as [number, number];
 }
 
-function placeLabels(symbols: Sym[], size: number, frame: Rect, obstacles: Rect[], k: number) {
+function placeLabels(symbols: Sym[], size: number, frame: Rect, obstacles: Rect[], k: number, allowLeaders: boolean) {
+  type Placement = { x: number; y: number; anchor: "start" | "middle" | "end"; box: Rect; leader?: [number, number, number, number] };
   const placed: Rect[] = [];
   const dots: Rect[] = symbols.map((s) => ({ x: s.cx - s.r, y: s.cy - s.r, w: 2 * s.r, h: 2 * s.r }));
-  const out: { x: number; y: number; anchor: "start" | "middle" | "end"; text: string }[] = [];
+  const out: (Placement & { text: string })[] = [];
   for (const s of symbols) {
     if (!s.name) continue;
     const w = textW(s.name, size);
     const gap = s.r + 3 * k;
-    const options = [
+    const options: Placement[] = [
       { x: s.cx + gap, y: s.cy + size * 0.35, anchor: "start" as const, box: { x: s.cx + gap, y: s.cy - size * 0.6, w, h: size * 1.2 } },
       { x: s.cx - gap, y: s.cy + size * 0.35, anchor: "end" as const, box: { x: s.cx - gap - w, y: s.cy - size * 0.6, w, h: size * 1.2 } },
       { x: s.cx, y: s.cy - gap, anchor: "middle" as const, box: { x: s.cx - w / 2, y: s.cy - gap - size, w, h: size * 1.2 } },
       { x: s.cx, y: s.cy + gap + size * 0.8, anchor: "middle" as const, box: { x: s.cx - w / 2, y: s.cy + gap - size * 0.1, w, h: size * 1.2 } },
     ];
-    const ok = options.find(
-      (o) =>
+    const fits = (o: Placement) =>
         o.box.x > frame.x + 4 * k &&
         o.box.x + o.box.w < frame.x + frame.w - 4 * k &&
         o.box.y > frame.y + 4 * k &&
         o.box.y + o.box.h < frame.y + frame.h - 4 * k &&
         !placed.some((p) => intersects(p, o.box)) &&
         !obstacles.some((p) => intersects(p, o.box)) &&
-        !dots.some((d) => intersects(d, o.box)),
-    );
+        !dots.some((d) => intersects(d, o.box));
+    let ok = options.find(fits);
+    if (!ok && allowLeaders) {
+      // Move crowded labels out of the cluster, keeping their markers at the true coordinates.
+      for (const distance of [12, 24, 40, 60]) {
+        const offsets = [[0, -1], [1, -0.7], [-1, -0.7], [1, 0.7], [-1, 0.7], [0, 1]];
+        for (const [dx, dy] of offsets) {
+          const x = s.cx + dx * (gap + distance * k);
+          const midY = s.cy + dy * (gap + distance * k);
+          const anchor = dx === 0 ? "middle" : dx > 0 ? "start" : "end";
+          const box = { x: x - (anchor === "middle" ? w / 2 : anchor === "end" ? w : 0),
+            y: midY - size * 0.6, w, h: size * 1.2 };
+          const length = Math.hypot(dx, dy);
+          const leader: Placement["leader"] = [
+            s.cx + dx / length * (s.r + 1.5 * k), s.cy + dy / length * (s.r + 1.5 * k),
+            dx ? x - dx * 2 * k : x, dx ? midY : midY - Math.sign(dy) * size * 0.72,
+          ];
+          const candidate: Placement = { x, y: midY + size * 0.35, anchor, box, leader };
+          if (fits(candidate)) { ok = candidate; break; }
+        }
+        if (ok) break;
+      }
+    }
     if (ok) {
       placed.push(ok.box);
-      out.push({ x: ok.x, y: ok.y, anchor: ok.anchor, text: s.name });
+      out.push({ ...ok, text: s.name });
     }
   }
   return out;
@@ -1203,6 +1224,8 @@ export function MapArtwork({
         ))}
         {m.labels.map((l, i) => (
           <g key={`l${i}`} fontSize={m.pointLabelSize} style={{ fontFamily: sans }} fontWeight={600}>
+            {l.leader && <line x1={l.leader[0]} y1={l.leader[1]} x2={l.leader[2]} y2={l.leader[3]}
+              stroke={c.muted} strokeWidth={0.75 * k} strokeOpacity={0.88} />}
             <text x={l.x} y={l.y} textAnchor={l.anchor} fill="none" stroke={T.paper} strokeWidth={2.6 * k} strokeLinejoin="round" strokeOpacity={0.9}>
               {l.text}
             </text>

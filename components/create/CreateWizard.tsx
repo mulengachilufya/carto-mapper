@@ -13,6 +13,7 @@ import type { ParsedTable, ColumnRoles } from "@/lib/data/parse";
 import type { MapSpec, GeoLevel } from "@/lib/mapspec/schema";
 import { resolvePlaces, type Resolution } from "@/lib/data/resolve";
 import { readBrief } from "@/lib/engine/brief";
+import { wantsResearch } from "@/lib/engine/research-intent";
 import { Button } from "@/components/ui/Button";
 
 interface Brand {
@@ -53,6 +54,7 @@ export function CreateWizard() {
   const [table, setTable] = useState<ParsedTable | null>(null);
   const [roles, setRoles] = useState<ColumnRoles | null>(null);
   // The engine picks the map type from the data; people pick the look and colours.
+  const [researchRequested, setResearchRequested] = useState(false);
   const [mapType, setMapType] = useState<string | null>(null);
   const [look, setLook] = useState<MapSpec["style"] | null>(null);
   const [palette, setPalette] = useState<string | null>(null);
@@ -86,14 +88,15 @@ export function CreateWizard() {
         body: JSON.stringify({
           industry: "custom",
           vibe: prompt,
-          table,
-          roles,
+          table: table ?? (opts?.previousSpec ? sample?.table : undefined),
+          roles: roles ?? (opts?.previousSpec ? sample?.roles : undefined),
           mapType,
           mapTypeLocked: false,
+          researchRequested,
           look: opts?.previousSpec ? undefined : look ?? undefined,
           palette: opts?.previousSpec ? undefined : palette ?? undefined,
           fonts: opts?.previousSpec ? undefined : fonts,
-          geography,
+          geography: opts?.previousSpec?.geography ?? geography,
           title: brand.title || undefined,
           branding: {
             organisation: brand.organisation || undefined,
@@ -120,7 +123,9 @@ export function CreateWizard() {
       if (!opts?.previousSpec) {
         // Country names supplied explicitly in a footprint brief.
         let s2: { table: ParsedTable; roles: ColumnRoles } | null = null;
-        if (!table && Array.isArray(json.rows) && json.rows.length) {
+        if (json.researchedTable && json.researchedRoles) {
+          s2 = { table: json.researchedTable, roles: json.researchedRoles };
+        } else if (!table && Array.isArray(json.rows) && json.rows.length) {
           s2 = { table: { columns: Object.keys(json.rows[0]), rows: json.rows, rowCount: json.rows.length }, roles: { nameField: next.data.nameField } };
         }
         setSample(s2);
@@ -135,8 +140,9 @@ export function CreateWizard() {
     }
   }
 
-  async function startMapType() {
+  async function startMapType(requestResearch: boolean) {
     setError(null);
+    setResearchRequested(requestResearch);
     if (!table && files.length) {
       setExtracting(true);
       try {
@@ -257,6 +263,7 @@ export function CreateWizard() {
             onBack={() => setStep(1)}
             onGenerate={() => generate()}
             generating={generating}
+            researching={!table && wantsResearch(readBrief(prompt), researchRequested)}
           />
         )}
 

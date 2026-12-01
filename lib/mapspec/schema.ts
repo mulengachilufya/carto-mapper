@@ -66,6 +66,14 @@ export const DecisionSchema = z.object({
 });
 export type Decision = z.infer<typeof DecisionSchema>;
 
+export const ResearchSourcesSchema = z.object({
+  method: z.string().min(1).max(440),
+  sources: z.array(z.object({
+    title: z.string().min(1).max(150),
+    url: z.url({ protocol: /^https?$/ }).max(2048),
+  })).min(1).max(12),
+});
+
 export const DEFAULT_MAP_FONT = "Carlito";
 /** A plausible font family name: letters, digits and spaces only. */
 const FONT_NAME = /^[A-Za-z0-9][A-Za-z0-9 ]{1,40}$/;
@@ -80,6 +88,7 @@ export const MapSpecSchema = z.object({
   source: z.string().optional(),
   dataSource: z.string().max(240).optional(),
   dataDate: z.string().max(100).optional(),
+  research: ResearchSourcesSchema.optional(),
 
   mapType: z.enum(MAP_TYPES).default("choropleth"),
   style: z.enum(MAP_STYLES).default("editorial"),

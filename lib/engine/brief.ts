@@ -50,9 +50,18 @@ const COUNTRY_ALIASES: Record<string, string> = {
   "south korea": "South Korea", korea: "South Korea", "north korea": "North Korea", russia: "Russia", "cape verde": "Cabo Verde",
 };
 
+const DEMONYMS: Record<string, string> = {
+  zambian: "Zambia", malawian: "Malawi", kenyan: "Kenya", ugandan: "Uganda", tanzanian: "Tanzania",
+  zimbabwean: "Zimbabwe", nigerian: "Nigeria", ghanaian: "Ghana", "south african": "South Africa",
+  brazilian: "Brazil", peruvian: "Peru", colombian: "Colombia", mexican: "Mexico", argentine: "Argentina",
+  canadian: "Canada", american: "United States", british: "United Kingdom", french: "France",
+  german: "Germany", italian: "Italy", spanish: "Spain", japanese: "Japan", indian: "India",
+  indonesian: "Indonesia", filipino: "Philippines", australian: "Australia", vietnamese: "Vietnam",
+};
+
 const NAMES: { norm: string; name: string }[] = [
   ...COUNTRIES.map((c) => ({ norm: normalizeName(c), name: c })),
-  ...Object.entries(COUNTRY_ALIASES).map(([a, c]) => ({ norm: a, name: c })),
+  ...Object.entries({ ...COUNTRY_ALIASES, ...DEMONYMS }).map(([a, c]) => ({ norm: a, name: c })),
   // Longest first, so "south sudan" wins over "sudan" and "niger" can't match inside "nigeria".
 ].sort((a, b) => b.norm.length - a.norm.length);
 

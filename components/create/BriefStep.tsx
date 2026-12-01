@@ -8,6 +8,7 @@ import { parseSpreadsheetFile, inferColumns, type ParsedTable, type ColumnRoles 
 import { parseAnything } from "@/lib/data/smartParse";
 import { resolvePlaces, placesInProse, type PlaceKind, type Resolution } from "@/lib/data/resolve";
 import { generateSample } from "@/lib/data/sample";
+import { isResearchInstruction } from "@/lib/engine/research-intent";
 
 export interface ContextFile {
   name: string;
@@ -24,7 +25,7 @@ interface Props {
   onPromptChange: (p: string) => void;
   onData: (table: ParsedTable | null, roles: ColumnRoles | null, resolution: Resolution | null) => void;
   onFilesChange: (files: ContextFile[]) => void;
-  onNext: () => void;
+  onNext: (researchRequested: boolean) => void;
   extracting?: boolean;
 }
 
@@ -34,6 +35,7 @@ const PROMPT_IDEAS = [
   "Where we work in Central America, for our annual report",
   "Our coffee cooperatives in the Colombian highlands",
   "Renewable share of electricity for every country",
+  "Which Zambian towns are the most developed as of 2026?",
 ];
 
 const PASTE_IDEAS: { label: string; text: string }[] = [
@@ -57,6 +59,7 @@ const KIND_LABEL: Record<PlaceKind, (country?: string) => string> = {
   districts: (c) => `Districts${c ? ` of ${c}` : ""}`,
   towns: (c) => `Towns & sites${c ? ` in ${c}` : ""}`,
   coordinates: (c) => `Coordinates${c ? ` in ${c}` : ""}`,
+  unresolved: () => "Unidentified places",
 };
 
 const KIND_NOUN: Record<PlaceKind, string> = {
@@ -65,6 +68,7 @@ const KIND_NOUN: Record<PlaceKind, string> = {
   districts: "districts",
   towns: "towns & sites",
   coordinates: "locations",
+  unresolved: "unidentified places",
 };
 
 function readBase64(file: File): Promise<ContextFile> {
@@ -80,8 +84,9 @@ function readBase64(file: File): Promise<ContextFile> {
 export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, onData, onFilesChange, onNext, extracting }: Props) {
   const [paste, setPaste] = useState("");
   const [parsedPaste, setParsedPaste] = useState("");
-  const readingPaste = Boolean(paste.trim()) && parsedPaste !== paste;
-  const [raw, setRaw] = useState<{ table: ParsedTable; roles: ColumnRoles } | null>(null);
+  const researchInstruction = isResearchInstruction(paste);
+  const readingPaste = Boolean(paste.trim()) && !researchInstruction && parsedPaste !== paste;
+  const [raw, setRaw] = useState<{ table: ParsedTable; roles: ColumnRoles; fromPaste?: boolean } | null>(null);
   const [prefer, setPrefer] = useState<PlaceKind | undefined>(undefined);
   // A resolution remembers which data + reading it was computed for, so "still
   // resolving" is simply "the latest result is for older input".
@@ -92,14 +97,14 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
 
   // Parse the paste box as the user types (tables, lists, coordinates or prose).
   useEffect(() => {
-    if (!paste.trim()) return;
+    if (!paste.trim() || researchInstruction) return;
     let alive = true;
     const t = setTimeout(async () => {
       const parsed = parseAnything(paste);
       if (parsed && parsed.rowCount) {
         setNote(null);
         setPrefer(undefined);
-        setRaw({ table: parsed, roles: inferColumns(parsed) });
+        setRaw({ table: parsed, roles: inferColumns(parsed), fromPaste: true });
       } else if (geo) {
         // Prose: find the places mentioned in it.
         const names = await placesInProse(paste, geo).catch(() => []);
@@ -108,7 +113,7 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
           const t2: ParsedTable = { columns: ["Place"], rows: names.map((n) => ({ Place: n })), rowCount: names.length };
           setNote(null);
           setPrefer(undefined);
-          setRaw({ table: t2, roles: { nameField: "Place" } });
+          setRaw({ table: t2, roles: { nameField: "Place" }, fromPaste: true });
         } else {
           setNote("We couldn't find any places in that text yet. Try a list of names, a table or coordinates.");
         }
@@ -119,7 +124,7 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
       alive = false;
       clearTimeout(t);
     };
-  }, [paste, geo]);
+  }, [paste, geo, researchInstruction]);
 
   // Work out what the places are, whenever the data, the roles or the chosen reading change.
   useEffect(() => {
@@ -181,6 +186,16 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
     onData(null, null, null);
   };
 
+  const updatePaste = (text: string) => {
+    setPaste(text);
+    setNote(null);
+    if (raw?.fromPaste) {
+      setRaw(null);
+      setResolved(null);
+      onData(null, null, null);
+    }
+  };
+
   const canContinue = prompt.trim().length >= 3 || !!table || files.length > 0;
 
   return (
@@ -218,15 +233,15 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
         <p className="eyebrow text-accent">Step two · optional</p>
         <h3 className="display mt-2 text-3xl font-semibold text-ink">Give us your data, in any shape</h3>
         <p className="mt-2 max-w-2xl text-muted">
-          Paste a table from Excel, a list of towns, coordinates, or just a paragraph that mentions places. No required
-          columns, no required format. We&apos;ll find the places and show you what we understood.
+          Add a table, a list of towns, districts or sites, or coordinates. You can also leave this blank.
+          For a public-data map, describe what to research in your brief above.
         </p>
 
         <div className="mt-5 grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
           <div>
             <textarea
               value={paste}
-              onChange={(e) => setPaste(e.target.value)}
+              onChange={(e) => updatePaste(e.target.value)}
               rows={8}
               placeholder={"Paste anything here…\n\nLondon\t812\nParis\t301\nTokyo\t290"}
               className="w-full rounded-lg border border-line bg-paper p-4 tabular-nums text-sm leading-relaxed outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20"
@@ -237,7 +252,7 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
                 <button
                   key={ex.label}
                   type="button"
-                  onClick={() => setPaste(ex.text)}
+                  onClick={() => updatePaste(ex.text)}
                   className="rounded-full border border-line bg-paper px-3 py-0.5 text-muted transition-colors hover:border-accent hover:text-ink"
                 >
                   {ex.label}
@@ -279,6 +294,9 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
           </div>
         )}
 
+        {researchInstruction && <p role="status" className="mt-3 text-sm text-accent">
+          Research starts from the map description above. Continue without adding a table to use public sources.
+        </p>}
         {note && <p className="mt-3 text-sm text-amber-700">{note}</p>}
 
         {raw && (
@@ -290,7 +308,7 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
             onPrefer={setPrefer}
             onRoles={(r) => {
               setPrefer(undefined);
-              setRaw({ table: raw.table, roles: r });
+              setRaw({ ...raw, roles: r });
             }}
             onClear={clearData}
           />
@@ -299,8 +317,8 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
 
       <div className="flex items-center justify-end gap-4 border-t border-line pt-6">
         {!canContinue && <p className="text-sm text-muted">Describe the map or add some data to continue.</p>}
-        <Button onClick={onNext} disabled={!canContinue || extracting || readingPaste || resolving} size="lg">
-          {extracting ? "Reading your files…" : "Continue →"}
+        <Button onClick={() => onNext(researchInstruction && !table && !files.length)} disabled={!canContinue || extracting || readingPaste || resolving} size="lg">
+          {extracting ? "Reading your files…" : !table && !files.length && canContinue ? "Continue without data →" : "Continue →"}
         </Button>
       </div>
     </div>
@@ -339,6 +357,8 @@ function DataCard({
           <p className="eyebrow text-accent">What we understood</p>
           {resolving || !r ? (
             <p className="mt-1 text-lg font-medium text-ink">Finding your places…</p>
+          ) : r.reading.kind === "unresolved" ? (
+            <p className="mt-1 text-lg font-medium text-ink">No matching places found</p>
           ) : (
             <p className="mt-1 text-lg font-medium text-ink">
               {r.reading.total} {KIND_NOUN[r.reading.kind]}
