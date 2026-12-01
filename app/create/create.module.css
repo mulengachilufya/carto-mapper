@@ -1,38 +1,114 @@
 .workspace {
   position: relative;
   isolation: isolate;
-  background: linear-gradient(180deg, #f4f8f6, var(--paper) 65rem);
+  padding: clamp(1.5rem, 4vw, 3.75rem) clamp(0.75rem, 4vw, 2.5rem);
+  background:
+    radial-gradient(ellipse 54rem 47rem at 0 0, #8fc9b7, transparent 85%),
+    radial-gradient(ellipse 49rem 50rem at 100% 18rem, #b1dce7, transparent 86%),
+    linear-gradient(180deg, #e8f3ee, var(--paper) 78rem);
 }
 
 .workspace::before,
-.workspace::after {
-  content: "";
+.workspace::after,
+.light {
   position: absolute;
   z-index: -1;
-  inset: 0 0 auto;
-  height: min(54rem, 100%);
   pointer-events: none;
-  opacity: 0.65;
-  animation: glow 14s ease-in-out infinite alternate;
 }
 
 .workspace::before {
-  background: radial-gradient(ellipse 78% 68% at 5% 15%, #c9e7da, transparent 74%);
+  content: "";
+  inset: 0 0 auto;
+  height: min(64rem, 100%);
+  background:
+    repeating-radial-gradient(ellipse at 0 13%, transparent 0 26px, rgb(31 92 77 / 24%) 27px 28px, transparent 29px 38px) left / 48% 100% no-repeat,
+    repeating-radial-gradient(ellipse at 100% 56%, transparent 0 22px, rgb(31 92 77 / 21%) 23px 24px, transparent 25px 36px) right / 48% 100% no-repeat,
+    linear-gradient(to right, rgb(31 92 77 / 12%) 1px, transparent 1px) center / 64px 64px,
+    linear-gradient(to bottom, rgb(31 92 77 / 12%) 1px, transparent 1px) center / 64px 64px;
+  mask-image: linear-gradient(#000 24%, rgb(0 0 0 / 72%) 65%, transparent);
 }
 
 .workspace::after {
-  background: radial-gradient(ellipse 68% 64% at 95% 40%, #d5ebf1, transparent 72%);
-  animation-direction: alternate-reverse;
+  content: "";
+  z-index: -2;
+  inset: 0 0 auto;
+  height: min(52rem, 100%);
+  background:
+    radial-gradient(ellipse at 14% 9%, #d0f6dd, transparent 47%),
+    radial-gradient(ellipse at 89% 45%, #c6efff, transparent 51%);
+  opacity: 0.58;
+  animation: glow 10s ease-in-out infinite alternate;
+}
+
+.light {
+  z-index: 0;
+  inset: 0;
+  overflow: clip;
+}
+
+.light::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 32rem;
+  height: 32rem;
+  margin: -16rem 0 0 -16rem;
+  transform: translate3d(var(--light-x, 0px), var(--light-y, 0px), 0);
+  background: radial-gradient(circle, rgb(240 255 250 / 85%), rgb(219 253 238 / 55%) 32%, transparent 68%);
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.workspace[data-pointer-light="on"] .light::before {
+  opacity: 1;
+}
+
+.studio {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: clamp(1.125rem, 4vw, 3.5rem);
+  border: 1px solid rgb(255 255 255 / 86%);
+  border-radius: clamp(1.25rem, 2.6vw, 2rem);
+  background: rgb(250 253 252 / 94%);
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgb(31 92 77 / 12%), 0 22px 60px -22px rgb(18 71 59 / 32%);
+}
+
+.studio :is(button, [role="button"]):not(:disabled, [aria-disabled="true"]) {
+  transition: translate 100ms ease-out, scale 100ms ease-out, box-shadow 150ms ease-out,
+    background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.studio :is(button, [role="button"]):not(:disabled, [aria-disabled="true"]):active {
+  translate: 0 2px;
+  scale: 0.98;
+  box-shadow: inset 0 0 0 2px rgb(31 92 77 / 22%);
+}
+
+.studio :is(textarea, input:not([type="checkbox"], [type="radio"], [type="color"])):focus-visible {
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgb(31 92 77 / 20%), 0 5px 18px rgb(31 92 77 / 12%);
 }
 
 @keyframes glow {
-  from { opacity: 0.48; }
-  to { opacity: 0.92; }
+  from { opacity: 0.26; }
+  to { opacity: 0.91; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .workspace::before,
   .workspace::after {
     animation: none;
+  }
+
+  .light {
+    display: none;
+  }
+
+  .studio :is(button, [role="button"]):not(:disabled, [aria-disabled="true"]):active {
+    translate: none;
+    scale: none;
   }
 }
