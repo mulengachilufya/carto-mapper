@@ -1,15 +1,19 @@
 import { NextResponse } from "next/server";
 import { extractMapData, type ContextFile } from "@/lib/mapspec/extract";
 import { accountsEnabled, getCurrentUser } from "@/lib/supabase/server";
+import { allowAi } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  // Reading reports is AI work: signed-in users with a map left today only.
+  // Reading reports is AI work: signed-in users, within their AI limit.
   if (accountsEnabled()) {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "signin" }, { status: 401 });
+    if (!(await allowAi(user.id, "read"))) {
+      return NextResponse.json({ error: "limit", message: "You've read a lot of files in a short time. Please try again later, or paste a table." }, { status: 429 });
+    }
   }
 
   let body: Record<string, unknown>;

@@ -34,7 +34,7 @@ unlock PDF, SVG, PNG and JPEG exports, saved to "My maps".
   number, year, ranking and source on the map is checked against the customer's data. A
   deterministic cartographic **rulebook** designs the map when no key is set, and takes over
   if the AI is slow or declines. See `lib/design/` and `lib/engine/`.
-- **Supabase** — accounts (email + password), saved maps and the 10-maps-a-day limit
+- **Supabase**: accounts (email and password), saved maps, and the limits on sign-ups and AI use
 - **PDF export:** client-side `jsPDF` + `svg2pdf`
 - **Netlify** for hosting
 

@@ -34,3 +34,24 @@ export function clientIp(req: Request): string {
 
 export const tooMany = (what = "tries") =>
   Response.json({ error: `Too many ${what}. Please wait a few minutes and try again.` }, { status: 429 });
+
+/**
+ * AI work per person, per hour and per day: roomy for real use (a map is one brief
+ * plus up to three design steps), a ceiling for scripts. Previews are free, so
+ * without this one account could spend without limit.
+ */
+const AI_LIMITS = {
+  map: [[30, 60 * 60], [100, 24 * 60 * 60]],
+  step: [[90, 60 * 60], [300, 24 * 60 * 60]],
+  read: [[20, 60 * 60], [60, 24 * 60 * 60]],
+} as const;
+
+export async function allowAi(userId: string, kind: keyof typeof AI_LIMITS): Promise<boolean> {
+  for (const [max, windowSeconds] of AI_LIMITS[kind]) {
+    if (!(await allow(`ai:${kind}:${windowSeconds}:user:${userId}`, max, windowSeconds))) return false;
+  }
+  return true;
+}
+
+/** Shown when someone reaches their AI limit; the rulebook still makes maps. */
+export const AI_LIMIT_REASON = "you've reached the AI designer's limit for now";

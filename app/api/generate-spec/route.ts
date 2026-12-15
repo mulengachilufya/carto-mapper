@@ -14,6 +14,7 @@ import { accountsEnabled, getCurrentUser, getServiceSupabase } from "@/lib/supab
 import { getOwnJob, type JobRow } from "@/lib/jobs";
 import { asCoordinate } from "@/lib/data/parse";
 import { localPointBounds } from "@/lib/cartography/geo";
+import { AI_LIMIT_REASON, allowAi } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 // The ceiling for long-running hosts (Vercel). The work itself keeps to the design
@@ -38,6 +39,10 @@ export async function POST(req: Request) {
   const mapId = typeof body.mapId === "string" ? body.mapId : typeof body.jobId === "string" ? body.jobId : null;
   const existing: JobRow | null = user && mapId ? await getOwnJob(mapId, user.id) : null;
   if (user && mapId && !existing) return NextResponse.json({ error: "Map not found" }, { status: 404 });
+  // AI work (research, design) counts against the person's limit, once per request
+  // and only when the AI actually runs.
+  let aiAllowance: Promise<boolean> | undefined;
+  const aiAllowed = () => (aiAllowance ??= user ? allowAi(user.id, "map") : Promise.resolve(true));
 
   const input: GenerateInput = {
     industry: String(body.industry ?? "custom"),
@@ -77,6 +82,10 @@ export async function POST(req: Request) {
   const brief = readBrief(input.vibe ?? "", { hasData: Boolean(input.table?.rows.length) });
   const needsResearch = !revision && !input.table?.rows.length && wantsResearch(brief, explicitResearch) &&
     !(brief.intent === "footprint" && brief.countries.length > 1 && !brief.units);
+  if (needsResearch && !(await aiAllowed())) return NextResponse.json({
+    error: "limit",
+    message: "You've reached the limit for researched maps for now. Please try again later, or add your own data.",
+  }, { status: 429 });
   const research = needsResearch ? await researchMap(brief, req.signal) : null;
   if (research) {
     input.table = research.table;
@@ -223,13 +232,16 @@ export async function POST(req: Request) {
   }
   // Without a table the map type follows the brief (an atlas plate, a footprint, an invented world).
   if (!input.table?.rows.length) locks.add("mapType");
-  const designable = hasDesigner() && !localLocator;
+  const designable = hasDesigner() && !localLocator && await aiAllowed();
   spec = parseMapSpec({
     ...spec,
     design: {
       engine: "rules", reviews: 0, pending: designable ? 1 + maxReviews() : 0, locks: [...locks],
       request: request?.slice(0, 400) || undefined,
-      fallbackReason: designable ? undefined : hasDesigner() ? "site maps are laid out by the rulebook" : "the AI designer isn't set up on this server",
+      fallbackReason: designable ? undefined
+        : !hasDesigner() ? "the AI designer isn't set up on this server"
+        : localLocator ? "site maps are laid out by the rulebook"
+        : AI_LIMIT_REASON,
     },
   });
   if (designable) {
@@ -242,8 +254,11 @@ export async function POST(req: Request) {
     spec = await runDesign(job, spec, designBudget(started), req.signal, 1);
   }
 
-  // Both first drafts and revisions persist before the response. Payment belongs to the UUID.
-  let savedId = existing?.id ?? null;
+  // Both first drafts and revisions persist before the response. Payment belongs to the
+  // UUID, so once a map is in checkout or paid, only revisions change it in place: a new
+  // brief or new data becomes a new map rather than replacing the one paid for.
+  const target = existing && (revision || (existing.status ?? "preview") === "preview") ? existing : null;
+  let savedId = target?.id ?? null;
   const sb = getServiceSupabase();
   if (user && sb) {
     const fields = {
@@ -258,8 +273,8 @@ export async function POST(req: Request) {
           : null,
       map_spec: spec,
     };
-    const result = existing
-      ? await sb.from("map_jobs").update(fields).eq("id", existing.id).eq("user_id", user.id).is("deleted_at", null).select("id").single()
+    const result = target
+      ? await sb.from("map_jobs").update(fields).eq("id", target.id).eq("user_id", user.id).is("deleted_at", null).select("id").single()
       : await sb.from("map_jobs").insert({ ...fields, user_id: user.id, status: "preview", output_options: spec.furniture }).select("id").single();
     if (result.error || !result.data?.id) {
       console.error("map_jobs persistence failed:", result.error?.code);

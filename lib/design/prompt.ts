@@ -149,7 +149,12 @@ export interface DraftContext {
   sampleRows: Record<string, unknown>[];
   facts: string;
   revision?: { request: string; previous: Design };
+  /** The server allows little time for this answer. */
+  hurry?: boolean;
 }
+
+const HURRY_DRAFT = "Time on this server is short, so keep the design compact: brief reasons and notes, and for an invented world one or two landmasses of 12 to 16 outline points, at most two rivers, six places and two routes.";
+const HURRY_REVIEW = "Time on this server is short: ship unless something is clearly wrong, and if you revise, keep the design as compact as it is.";
 
 export function draftMessage(c: DraftContext): string {
   const parts: string[] = [];
@@ -170,6 +175,7 @@ export function draftMessage(c: DraftContext): string {
   if (c.locks.length) parts.push(`The customer fixed these; keep them exactly:\n${c.locks.map((l) => `- ${LOCK_TEXT[l](c.base)}`).join("\n")}`);
   parts.push(`Facts you may use (nothing else counts as a fact):\n${c.facts}`);
   if (c.sampleRows.length) parts.push(`Sample rows:\n${JSON.stringify(c.sampleRows.slice(0, 12))}`);
+  if (c.hurry) parts.push(HURRY_DRAFT);
   parts.push(c.revision ? "Revise the design." : "Design the map.");
   return parts.join("\n\n");
 }
@@ -192,6 +198,7 @@ export function reviewMessage(c: ReviewContext): string {
   if (c.notes.length) parts.push(`The renderer's notes:\n${c.notes.map((n) => `- ${n}`).join("\n")}`);
   if (c.corrections.length) parts.push(`The checker changed or removed these (don't bring them back unchanged):\n${c.corrections.map((n) => `- ${n}`).join("\n")}`);
   parts.push(`Facts you may use (nothing else counts as a fact):\n${c.facts}`);
+  if (c.hurry) parts.push(HURRY_REVIEW);
   parts.push("Review the render. Ship it if it is ready; otherwise revise and return the complete design.");
   return parts.join("\n\n");
 }

@@ -286,6 +286,7 @@ test("Loop: draft, look at the render, revise, ship, with unsupported facts remo
     assert.equal(first.body.system[0].cache_control.type, "ephemeral");
     assert.ok(first.body.output_config.format, "structured output");
     assert.match(first.body.messages[0].content.at(-1).text, /Portugal 58\.2/, "the designer sees the facts it may use");
+    assert.doesNotMatch(first.body.messages[0].content.at(-1).text, /Time on this server is short/, "no hurry with minutes to spare");
     const image = second.body.messages[0].content[0];
     assert.equal(image.source.media_type, "image/jpeg");
     if (process.env.CARTOMAPPER_ENGINE_OUTPUT) {
@@ -325,6 +326,27 @@ test("Loop: a declined or failed draft leaves the rulebook's map, and says why",
   // Too little time left: nothing runs, nothing is lost.
   const spec = await runDesign(job, base, new Budget(10_000));
   assert.equal(spec, base);
+});
+
+test("Loop: a short window asks for a compact answer, and a slow render ends the step", async () => {
+  const { job, base } = startingSpec({ vibe, table, roles });
+  await withStandIn((body) => message(isReview(body) ? { verdict: "ship", critique: [], design: null } : designOf(base)), async (calls) => {
+    // Netlify's window: the draft and the look both hear that time is short.
+    const spec = await runDesign(job, base, new Budget(48_000));
+    assert.equal(spec.design.engine, "ai");
+    assert.ok(calls.length >= 1);
+    for (const call of calls) assert.match(call.body.messages[0].content.at(-1).text, /Time on this server is short/);
+  });
+  await withStandIn(() => message({ verdict: "ship", critique: [], design: null }), async (calls) => {
+    // Enough time when the look starts, too little once the render is done.
+    let reads = 0;
+    const slow = { get left() { return reads++ === 0 ? 30_000 : 10_000; } };
+    const drafted = parseMapSpec({ ...base, design: { ...base.design, engine: "ai", pending: 1 } });
+    const spec = await runDesign(job, drafted, slow);
+    assert.equal(calls.length, 0, "no call it couldn't finish");
+    assert.equal(spec.design.pending, 0);
+    assert.equal(spec.design.engine, "ai");
+  });
 });
 
 test("Invented map: the designer's world is drawn, exported to PDF, and never fact-checked", async () => {

@@ -57,6 +57,10 @@ const NEEDED = { draft: 26_000, review: 24_000 };
 // Kept back for rendering, checks and saving after the call.
 const RESERVE = 5_000;
 const CAP = { draft: 170_000, review: 120_000 };
+// The least time worth asking for once a render is done.
+const MIN_CALL = 15_000;
+// Below this the designer is asked to keep its answer compact (Netlify's ~40 seconds).
+const HURRY = 60_000;
 
 export function canRun(step: "draft" | "review", budget: Budget): boolean {
   return budget.left >= NEEDED[step] + RESERVE;
@@ -100,7 +104,9 @@ export async function draftStep(job: DesignJob, base: MapSpec, budget: Budget, s
   const locks = base.design?.locks ?? [];
   const started = Date.now();
   const timeoutMs = Math.min(CAP.draft, budget.left - RESERVE);
-  const { value, model } = await askDesigner(DesignSchema, draftMessage(context(job, base, locks)), { timeoutMs, effort: effortFor(timeoutMs), signal });
+  const { value, model } = await askDesigner(DesignSchema, draftMessage({ ...context(job, base, locks), hurry: timeoutMs < HURRY }), {
+    timeoutMs, effort: effortFor(timeoutMs), signal,
+  });
   const spec = check(job, applyDesign(base, value, locks), base, locks, reasonsOf(value));
   const reviews = maxReviews();
   return parseMapSpec({
@@ -121,8 +127,11 @@ export async function reviewStep(job: DesignJob, current: MapSpec, budget: Budge
   const corrections = (current.decisions ?? []).filter((d) => d.by === "check").map((d) => `${d.topic}: ${d.choice}. ${d.because}`);
   const round = meta.reviews + 1;
   const timeoutMs = Math.min(CAP.review, budget.left - RESERVE);
+  // A slow render can use up the window: stop rather than ask for an answer there's no time for.
+  if (timeoutMs < MIN_CALL) throw new DesignerError("the designer ran out of time", "timeout");
   const { value } = await askDesigner(ReviewSchema, reviewMessage({
     ...context(job, current, locks),
+    hurry: timeoutMs < HURRY,
     current: designOf(current),
     notes,
     corrections,

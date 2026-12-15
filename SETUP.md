@@ -136,6 +136,12 @@ optional variables change the defaults:
 | `CARTOMAPPER_DESIGN_REVIEWS` | 2 | times it looks at the render and refines (0 to 4) |
 | `CARTOMAPPER_DESIGN_EFFORT` | medium | how hard it thinks: low, medium, high, xhigh or max |
 
+Previews are free, so each account has an AI allowance (in `lib/rate-limit.ts`): 30 maps an
+hour and 100 a day, with matching limits for the designer's steps and for reading attached
+files. Past it, the rulebook still makes maps and the preview says why. The limits use the
+`rate_hit` function in `supabase/schema.sql`, the same one sign-up uses; without it they are
+not enforced and the server logs that.
+
 ---
 
 ## 5. PDF export (client-side)
