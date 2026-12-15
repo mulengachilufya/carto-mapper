@@ -8,6 +8,7 @@ import type { FeatureCollection } from "geojson";
 import sharp from "sharp";
 import { Resvg } from "@resvg/resvg-js";
 import { MapArtwork, buildMap } from "@/components/cartography/MapArtwork";
+import { FictionArtwork, buildFiction } from "@/components/cartography/FictionArtwork";
 import { countriesFromTopology, findCountry, fixWinding, unitsFromTopology } from "@/lib/cartography/geo";
 import type { AtlasLayers } from "@/lib/cartography/atlas";
 import { renderRelief, TILE_URL } from "@/lib/cartography/relief";
@@ -80,9 +81,49 @@ async function fetchTile(z: number, x: number, y: number) {
 export function artwork(spec: MapSpec, data: Row[], preview: true): Promise<Buffer>;
 export function artwork(spec: MapSpec, data: Row[], preview: false): Promise<{ svg: string; width: number; height: number; fonts: ArtworkFont[] }>;
 export async function artwork(spec: MapSpec, data: Row[], preview: boolean): Promise<Buffer | { svg: string; width: number; height: number; fonts: ArtworkFont[] }> {
-  const geo = await (countries ??= geoJson("countries-50m.json").then(countriesFromTopology));
-  const [subdivisions, reference, fonts] = await Promise.all([areas(spec, geo), atlas(), artworkFonts([spec.typography.title, spec.typography.text])]);
+  const { svg, width, height, fonts } = await drawArtwork(spec, data, preview ? 1 : 2.4);
+  if (!preview) return { svg, width, height, fonts };
+  const mark = `<text x="${width / 2}" y="${height / 2}" transform="rotate(-28 ${width / 2} ${height / 2})" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="${Math.round(width / 13)}" fill="#182d27" stroke="#ffffff" stroke-width="0.6" opacity="0.26">CartoMapper Preview</text>`;
+  return rasterize(svg.replace(/<\/svg>$/, `${mark}</svg>`), Math.round(width * 1.4), fonts, spec.typography.text);
+}
+
+/**
+ * The picture the AI designer reviews: no watermark, plus the layout problems the
+ * renderer met (notes that found no room, names that are not on the map).
+ */
+export async function artworkForReview(spec: MapSpec, data: Row[], pixelWidth = 1400) {
+  const { svg, fonts, notes } = await drawArtwork(spec, data, 1);
+  const png = await rasterize(svg, Math.min(2400, Math.max(600, pixelWidth)), fonts, spec.typography.text);
+  return { png, notes };
+}
+
+async function drawArtwork(spec: MapSpec, data: Row[], reliefRatio: number) {
+  const loadingFonts = artworkFonts([spec.typography.title, spec.typography.text]);
   const { width, height } = pagePoints(spec.page);
+  const safeSpec = await withSafeLogo(spec);
+  if (spec.mapType === "fictional" && spec.fiction) {
+    const fonts = await loadingFonts;
+    const model = buildFiction(safeSpec, width, height);
+    const svg = renderToStaticMarkup(<FictionArtwork spec={safeSpec} model={model} width={width} height={height} />);
+    return { svg, width, height, fonts, notes: model.misses };
+  }
+  const geo = await (countries ??= geoJson("countries-50m.json").then(countriesFromTopology));
+  const [subdivisions, reference, fonts] = await Promise.all([areas(spec, geo), atlas(), loadingFonts]);
+  const model = buildMap(safeSpec, data, geo, width, height, subdivisions, reference);
+  const images = model.reliefModes.length ? await renderRelief({
+    projection: model.projection, frame: model.frame, modes: model.reliefModes,
+    pixelRatio: reliefRatio,
+    paper: model.theme.paper.match(/\w\w/g)!.map((part) => parseInt(part, 16)) as [number, number, number],
+  }, fetchTile, async (pixels, w, h, type) => {
+    const image = sharp(Buffer.from(pixels), { raw: { width: w, height: h, channels: 4 } });
+    const bytes = await (type === "image/jpeg" ? image.jpeg() : image.png()).toBuffer();
+    return `data:${type};base64,${bytes.toString("base64")}`;
+  }) : null;
+  const svg = renderToStaticMarkup(<MapArtwork spec={safeSpec} model={model} images={images} width={width} height={height} />);
+  return { svg, width, height, fonts, notes: model.artMisses };
+}
+
+async function withSafeLogo(spec: MapSpec): Promise<MapSpec> {
   const logo = spec.branding.logoDataUrl;
   // SVG resource resolvers must never see arbitrary user-controlled URLs or SVG images.
   const safeSpec = { ...spec, branding: { ...spec.branding, logoDataUrl: undefined as string | undefined } };
@@ -94,20 +135,7 @@ export async function artwork(spec: MapSpec, data: Row[], preview: boolean): Pro
       // Invalid logo bytes must not prevent the map from rendering.
     }
   }
-  const model = buildMap(safeSpec, data, geo, width, height, subdivisions, reference);
-  const images = model.reliefModes.length ? await renderRelief({
-    projection: model.projection, frame: model.frame, modes: model.reliefModes,
-    pixelRatio: preview ? 1 : 2.4,
-    paper: model.theme.paper.match(/\w\w/g)!.map((part) => parseInt(part, 16)) as [number, number, number],
-  }, fetchTile, async (pixels, w, h, type) => {
-    const image = sharp(Buffer.from(pixels), { raw: { width: w, height: h, channels: 4 } });
-    const bytes = await (type === "image/jpeg" ? image.jpeg() : image.png()).toBuffer();
-    return `data:${type};base64,${bytes.toString("base64")}`;
-  }) : null;
-  const svg = renderToStaticMarkup(<MapArtwork spec={safeSpec} model={model} images={images} width={width} height={height} />);
-  if (!preview) return { svg, width, height, fonts };
-  const mark = `<text x="${width / 2}" y="${height / 2}" transform="rotate(-28 ${width / 2} ${height / 2})" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="${Math.round(width / 13)}" fill="#182d27" stroke="#ffffff" stroke-width="0.6" opacity="0.26">CartoMapper Preview</text>`;
-  return rasterize(svg.replace(/<\/svg>$/, `${mark}</svg>`), Math.round(width * 1.4), fonts, spec.typography.text);
+  return safeSpec;
 }
 
 export async function rasterize(svg: string, pixelWidth: number, fonts: ArtworkFont[], defaultFontFamily: string) {

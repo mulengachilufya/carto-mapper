@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "check:maps": "node --test scripts/check-map-references.mjs"
+    "check:maps": "node --test scripts/check-map-references.mjs",
+    "check:engine": "node --test scripts/check-engine.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.2",

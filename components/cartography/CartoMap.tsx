@@ -5,6 +5,7 @@ import { DEFAULT_MAP_FONT } from "@/lib/mapspec/schema";
 import { loadAtlasLayers, type AtlasLayers } from "@/lib/cartography/atlas";
 import { renderRelief, type ReliefImages } from "@/lib/cartography/relief";
 import { buildMap, MapArtwork, type Props } from "./MapArtwork";
+import { buildFiction, FictionArtwork } from "./FictionArtwork";
 
 function useAtlasLayers(enabled: boolean, provided: AtlasLayers | null | undefined) {
   const [layers, setLayers] = useState<AtlasLayers | null>(null);
@@ -19,7 +20,19 @@ function useAtlasLayers(enabled: boolean, provided: AtlasLayers | null | undefin
   return provided !== undefined ? provided : enabled ? layers : null;
 }
 
-export function CartoMap({
+export function CartoMap(props: Props) {
+  return props.spec.mapType === "fictional" && props.spec.fiction ? <FictionMap {...props} /> : <RealMap {...props} />;
+}
+
+/** An invented world: no boundaries, data or terrain to load. */
+function FictionMap({ spec, width, height, className }: Props) {
+  const m = useMemo(() => buildFiction(spec, width, height), [spec, width, height]);
+  const fonts = spec.typography ?? { title: DEFAULT_MAP_FONT, text: DEFAULT_MAP_FONT };
+  useMapFonts([fonts.title, fonts.text]);
+  return <FictionArtwork spec={spec} width={width} height={height} className={className} model={m} />;
+}
+
+function RealMap({
   spec,
   data = [],
   geo,
@@ -30,7 +43,7 @@ export function CartoMap({
   height,
   className,
 }: Props) {
-  const layers = useAtlasLayers(spec.style === "atlas" || spec.style === "classic", atlas);
+  const layers = useAtlasLayers(spec.style === "atlas" || spec.style === "classic" || spec.art?.labelDensity === "rich", atlas);
   const m = useMemo(
     () => buildMap(spec, data, geo, width, height, subdivisions, layers),
     [spec, data, geo, width, height, subdivisions, layers],

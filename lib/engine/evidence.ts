@@ -5,6 +5,8 @@ import { needsPrivateData } from "./research-intent";
 /** Return the missing input for a factual map before calling the designer or saving it. */
 export function missingMapInput(brief: Brief, table?: ParsedTable | null, roles?: ColumnRoles): string | null {
   if (!table?.rows.length) {
+    // An invented map is drawn from the brief alone.
+    if (brief.fictional) return null;
     if (needsPrivateData(brief.text) && brief.intent !== "footprint")
       return "Add a list of places or coordinates from your site. Public sources can't identify the layout of an unspecified property or business.";
     if (brief.intent === "reference" || (brief.intent === "footprint" && brief.countries.length)) return null;

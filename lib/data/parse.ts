@@ -95,7 +95,7 @@ export function asNumber(v: Cell | undefined): number | null {
     sign = -1;
     s = s.slice(1, -1);
   }
-  s = s.replace(/[$€£¥₹₦₵₱₩]|\b(?:usd|eur|gbp|zmw|kes|ngn|ksh|r)\b/gi, "").replace(/%$/, "").replace(/[\s,\u00a0\u202f']/g, "");
+  s = s.replace(/[$€£¥₹₦₵₱₩₺₫₴₪₽]|\b(?:usd|eur|gbp|jpy|cny|rmb|inr|brl|mxn|cad|aud|nzd|chf|sek|nok|dkk|zar|zmw|kes|ngn|ksh|egp|try|idr|php|krw|r\$|rs|r)\b/gi, "").replace(/%$/, "").replace(/[\s,\u00a0\u202f']/g, "");
   const m = s.match(/^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)(k|m|mn|bn|b)?$/i);
   if (!m) return null;
   const mult = { k: 1e3, m: 1e6, mn: 1e6, b: 1e9, bn: 1e9 }[(m[2] ?? "").toLowerCase() as "k"] ?? 1;

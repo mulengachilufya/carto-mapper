@@ -11,7 +11,7 @@ export interface GenerateInput {
   table?: ParsedTable | null;
   roles?: ColumnRoles;
   outputOptions?: Partial<MapSpec["furniture"]>;
-  /** Where the data resolver placed the data (e.g. admin1 of Kenya). */
+  /** Where the data resolver placed the data (e.g. admin1 of Mexico). */
   geography?: { level: GeoLevel; region?: string };
 }
 

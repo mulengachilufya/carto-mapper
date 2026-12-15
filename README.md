@@ -29,8 +29,11 @@ unlock PDF, SVG, PNG and JPEG exports, saved to "My maps".
 
 - **Next.js 15 / 16** (App Router, TypeScript) + **Tailwind v4**
 - **D3** (`d3-geo`, `d3-scale`, `d3-scale-chromatic`) + **TopoJSON** + Natural Earth geodata
-- **Map intelligence:** Anthropic **Claude** (`claude-sonnet-4-6`) with a deterministic
-  cartographic **rules-engine fallback** (works with no key)
+- **Map intelligence:** an AI designer (Anthropic Claude) drafts the map, looks at a render
+  of it and refines it, within hard guardrails: house style is enforced in code and every
+  number, year, ranking and source on the map is checked against the customer's data. A
+  deterministic cartographic **rulebook** designs the map when no key is set, and takes over
+  if the AI is slow or declines. See `lib/design/` and `lib/engine/`.
 - **Supabase** — accounts (email + password), saved maps and the 10-maps-a-day limit
 - **PDF export:** client-side `jsPDF` + `svg2pdf`
 - **Netlify** for hosting
@@ -53,7 +56,8 @@ SVG, so the same component renders in the browser preview and server-side for th
 
 ```
 app/                     routes (landing, /create, /download) + API routes
-  api/generate-spec      industry+data → MapSpec (Claude or rules engine)
+  api/generate-spec      brief and data to a MapSpec (rulebook, then the AI's draft)
+  api/design/step        one look at the render and one refinement by the AI designer
   api/job, api/me        saved maps, who's signed in + today's usage
   signup, login, …       accounts (Supabase Auth); proxy.ts gates /create, /download, /account
 components/
@@ -62,7 +66,10 @@ components/
   marketing/             live example maps on the landing page
 lib/
   cartography/           projections, palettes, classification, scale bar, geo loaders
-  mapspec/               MapSpec schema (Zod), rules engine, Claude integration
+  mapspec/               MapSpec schema (Zod) and brief extraction
+  engine/                the rulebook, guardrails and fact checker
+  design/                the AI designer: prompt, schema, draft and review loop
+  fiction/               invented maps (treasure maps, fantasy worlds)
   data/                  CSV/Excel/paste parsing, column inference, sample generation
   industries.ts          24 industries × 5 controlled questions
 public/geodata/          Natural Earth countries (TopoJSON)

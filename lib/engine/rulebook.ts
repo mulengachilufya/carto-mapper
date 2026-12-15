@@ -11,6 +11,7 @@ import type { Decision, GeoLevel, MapSpec, MapStyle, MapType } from "@/lib/mapsp
 import { parseMapSpec } from "@/lib/mapspec/schema";
 import { profileTable, type DataProfile } from "@/lib/mapspec/profile";
 import { referenceTitle, type Brief } from "./brief";
+import { sketchWorld } from "@/lib/fiction/sketch";
 import { aspectOf, PORTRAIT_ABOVE, regionContaining } from "./shape";
 
 export interface Facts {
@@ -43,8 +44,42 @@ const humanize = (h: string) =>
 const GENERIC = /^(value|values|count|number|metric|amount|total|data|column \d+)$/i;
 const the = (place: string) => (/^(United|Republic|Netherlands|Philippines|Gambia|Bahamas|Central African|Czech|Dominican|Maldives|Comoros|Seychelles)/.test(place) ? `the ${place}` : place);
 
+/** The fonts an invented map starts with: classical capitals over an old-style serif. */
+export const FICTION_TYPE = { title: "Cinzel", text: "EB Garamond" };
+
+/**
+ * W. An invented place: no boundaries, data or projection, a world of its own. The
+ * rules sketch one from the brief (seeded, so the same words draw the same island);
+ * the AI designer, when available, sketches one to the brief's own story.
+ */
+function designFiction(f: Facts): Design {
+  const { brief } = f;
+  const decisions: Decision[] = [
+    { rule: "W1", topic: "Map type", choice: "Invented map", because: "You asked for an invented place, so the map draws a world of its own rather than real boundaries.", by: "brief" },
+    { rule: "W2", topic: "Style", choice: "Engraved coasts, ornate border, compass rose", because: "The conventions of a hand-drawn chart: water lines along every coast, a graduated border and a rose to orient by.", by: "rules" },
+  ];
+  const { fiction, title } = sketchWorld(brief.text);
+  const spec = parseMapSpec({
+    version: 1,
+    title: f.userTitle ?? title,
+    mapType: "fictional",
+    style: brief.style ?? "editorial",
+    geography: { level: "world" },
+    data: {},
+    furniture: { title: true, legend: false, scalebar: false, north_arrow: true, graticule: false, caption: false, source: true, labels: true },
+    page: { size: "A4", orientation: brief.orientation ?? "landscape", layout: "centered" },
+    typography: FICTION_TYPE,
+    fiction: { ...fiction, aspect: brief.orientation === "portrait" ? 0.72 : fiction.aspect },
+    art: { finish: "engraved", frame: "ornate", compass: "rose" },
+    source: "An invented map",
+    decisions,
+  });
+  return { spec, decisions };
+}
+
 export function design(f: Facts): Design {
   const { brief } = f;
+  if (brief.fictional && !f.table?.rows.length) return designFiction(f);
   const decisions: Decision[] = [];
   const log = (rule: string, topic: string, choice: string, because: string, by: Decision["by"]) =>
     decisions.push({ rule, topic, choice, because, by });
@@ -233,7 +268,7 @@ export function design(f: Facts): Design {
   else if (mapType === "point") title = `${subject ?? metricT ?? "Sites"}${place ? ` in ${the(place)}` : ""}`;
   else if (subject && metric) title = `${subject} by ${metric}${place ? `, ${place}` : ""}`;
   else title = `${metricT ?? subject ?? "Sites"}${place ? ` in ${the(place)}` : ""}`;
-  // A plain year belongs in the title ("Public Universities in Zambia, 2026"); "Since 1990" stays a subtitle.
+  // A plain year belongs in the title ("Public Universities in Chile, 2026"); "Since 1990" stays a subtitle.
   const yearInTitle = !f.userTitle && brief.year && /^\d{4}$/.test(brief.year);
   if (yearInTitle) title = `${title}, ${brief.year}`;
   const subtitleParts = [
@@ -318,6 +353,7 @@ const LABELS: Record<MapType, string> = {
   point: "Located sites",
   categorical_point: "Sites by category",
   reference: "Reference map (atlas plate)",
+  fictional: "Invented map",
 };
 const label = (t: MapType) => LABELS[t];
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] ?? "");

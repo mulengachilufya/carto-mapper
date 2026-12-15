@@ -77,22 +77,18 @@ export function generateSample(
   const scope = answers.geographic_scope ?? "";
   const place = detectPlace(vibe);
 
+  // Sites inside the country the brief names; with no country named, the world.
   const countryFocus =
-    place.level === "country"
-      ? place.region
-      : ["national", "province", "district", "local", "city"].includes(scope)
-        ? (place.region ?? "Zambia")
-        : undefined;
+    place.level === "country" || ["national", "province", "district", "local", "city"].includes(scope) ? place.region : undefined;
+  const country = countryFocus ? (findCountry(geo, countryFocus) as CountryFeature | undefined) : undefined;
 
-  const sample = countryFocus
-    ? pointSample(geo, countryFocus, industry)
+  const sample = country
+    ? pointSample(country, industry)
     : choroplethSample(geo, industry, place.level === "continent" ? place.region : undefined);
   return { ...sample, table: { ...sample.table, illustrative: true } };
 }
 
-function pointSample(geo: FeatureCollection, countryName: string, industry: string): SampleResult {
-  const feature =
-    findCountry(geo, countryName) ?? findCountry(geo, "Zambia") ?? (geo.features[0] as CountryFeature);
+function pointSample(feature: CountryFeature, industry: string): SampleResult {
   const noun = NOUN[industry] ?? "Site";
   const vc = valueCol(industry);
   const cats = categoriesFor(industry);

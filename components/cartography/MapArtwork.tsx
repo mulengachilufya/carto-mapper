@@ -1,7 +1,7 @@
 import { geoPath, geoGraticule10, geoContains, geoCentroid, type GeoPermissibleObjects, type GeoProjection } from "d3-geo";
 import { scaleSqrt } from "d3-scale";
 import type { Feature, FeatureCollection } from "geojson";
-import { DEFAULT_MAP_FONT, type MapSpec, type MapStyle } from "@/lib/mapspec/schema";
+import { DEFAULT_MAP_FONT, type Art, type MapSpec, type MapStyle } from "@/lib/mapspec/schema";
 import { chooseProjection } from "@/lib/cartography/projection";
 import { classify, classIndex } from "@/lib/cartography/classify";
 import { getPaletteColors } from "@/lib/cartography/palettes";
@@ -22,6 +22,10 @@ import { type AtlasLayers } from "@/lib/cartography/atlas";
 import { placeAtlasLabels, type MapLabel } from "@/lib/cartography/labels";
 import { TERRAIN_ATTRIBUTION, type ReliefImages, type ReliefMode } from "@/lib/cartography/relief";
 import type { Row } from "@/lib/data/parse";
+import { handWarp, placeKey, warpPath } from "@/lib/cartography/art";
+import { placeCallouts, type Callout } from "@/lib/cartography/callouts";
+import { isDark, mixLab, rampFrom } from "@/lib/cartography/color";
+import { CalloutMarks, CompassRose, FrameMarks, GrainPattern, WaterLines, type FrameKind } from "./ArtLayers";
 
 // Restrained, paper-and-ink palette, the quiet base a cartographer builds on.
 const THEME = {
@@ -168,6 +172,58 @@ const STYLE: Record<
   },
 };
 
+type StyleTheme = (typeof STYLE)[MapStyle];
+
+/**
+ * The style preset with the designer's own colours laid over it. Without `art` the
+ * preset comes back untouched, so existing maps draw exactly as before.
+ */
+function withArt(base: StyleTheme, art: Art | undefined): StyleTheme {
+  if (!art) return base;
+  const T: StyleTheme = { ...base };
+  const paper = art.paper ?? base.paper;
+  const darkPaper = isDark(paper);
+  const sameGround = darkPaper === isDark(base.paper);
+  const ink = art.ink ?? (sameGround ? base.ink ?? THEME.ink : darkPaper ? "#eef1ee" : THEME.ink);
+  T.paper = paper;
+  if (!sameGround) {
+    // Light preset on a dark page (or the reverse): rebuild the base from paper and ink.
+    T.land = mixLab(paper, ink, 0.1);
+    T.focusLand = mixLab(paper, ink, 0.15);
+    T.water = mixLab(paper, "#2a6f97", darkPaper ? 0.3 : 0.16);
+    T.sphere = T.water;
+    T.noData = mixLab(paper, ink, 0.2);
+    T.graticule = mixLab(paper, ink, 0.14);
+    T.border = paper;
+    T.unitStroke = paper;
+    T.focusStroke = mixLab(paper, ink, 0.4);
+    T.pastels = undefined;
+    T.glow = darkPaper ? base.glow : false;
+  }
+  T.ink = ink;
+  T.muted = mixLab(ink, paper, 0.4);
+  T.panel = paper;
+  T.panelBorder = mixLab(paper, ink, 0.18);
+  T.symbolStroke = paper;
+  if (art.land) {
+    T.land = art.land;
+    T.focusLand = mixLab(art.land, paper, 0.4);
+    T.noData = mixLab(art.land, ink, 0.12);
+    T.pastels = undefined;
+  }
+  if (art.water) {
+    T.water = art.water;
+    T.sphere = art.water;
+    if (T.lake) T.lake = art.water;
+  }
+  if (art.border) {
+    T.border = art.border;
+    T.unitStroke = art.border;
+    T.focusStroke = mixLab(art.border, ink, 0.55);
+  }
+  return T;
+}
+
 export interface Props {
   spec: MapSpec;
   data?: Row[];
@@ -187,7 +243,7 @@ type Rect = { x: number; y: number; w: number; h: number };
 type Corner = "tl" | "tr" | "bl" | "br";
 type Extent = [[number, number], [number, number]];
 type SymbolMark = "filled" | "negative" | "zero";
-type Sym = { cx: number; cy: number; r: number; fill: string; name: string | undefined; tooltip?: string; mark: SymbolMark };
+type Sym = { cx: number; cy: number; r: number; fill: string; name: string | undefined; tooltip?: string; mark: SymbolMark; emph?: boolean };
 
 type LegendModel = { title: string[]; w: number; h: number } & (
   | { kind: "classes"; rowColumns?: number; columnWidth?: number; rows: { color: string; label: string; muted?: boolean }[] }
@@ -258,7 +314,8 @@ export function buildMap(
   const f = spec.furniture;
   const b = spec.branding;
   const style = spec.style;
-  const T = STYLE[style];
+  const A = spec.art;
+  const T = withArt(STYLE[style], A);
   const level = spec.geography.level;
   const region = spec.geography.region ?? "";
   const isWorld = level === "world";
@@ -343,11 +400,11 @@ export function buildMap(
   const hasZero = nonzeroValues.length !== valueByKey.size;
   if (isChoropleth && nonzeroValues.length) {
     const br = classify(nonzeroValues, spec.symbology.classification, spec.symbology.classes);
-    let colors = getPaletteColors(spec.symbology.palette, br.classes, spec.symbology.reverse).slice(0, br.classes);
+    let colors = A?.ramp ? rampFrom(A.ramp, br.classes) : getPaletteColors(spec.symbology.palette, br.classes, spec.symbology.reverse).slice(0, br.classes);
     // Dots on paper: the palest shades disappear, so start the ramp two steps in.
-    if (T.dots && spec.symbology.paletteKind !== "diverging" && !spec.symbology.reverse)
+    if (!A?.ramp && T.dots && spec.symbology.paletteKind !== "diverging" && !spec.symbology.reverse)
       colors = getPaletteColors(spec.symbology.palette, br.classes + 2, false).slice(2, br.classes + 2);
-    if (T.glow && spec.symbology.paletteKind !== "diverging" && colors.length > 1) {
+    if (!A?.ramp && T.glow && spec.symbology.paletteKind !== "diverging" && colors.length > 1) {
       // On a dark ground light-to-dark ramps read backwards; run dim → vivid → glowing instead.
       const vivid = getPaletteColors(spec.symbology.palette, 7, spec.symbology.reverse)[4];
       const n = colors.length;
@@ -370,14 +427,17 @@ export function buildMap(
   const zeroRadius = 3 * k;
   const rScale = scaleSqrt().domain([0, maxV || 1]).range([0, maxR]);
   const cats = categorical ? Array.from(new Set(rawPoints.map((p) => p.category || "Other"))) : [];
-  const catColors = getPaletteColors(
+  const paletteCats = getPaletteColors(
     spec.symbology.paletteKind === "qualitative" ? spec.symbology.palette : "Dark2",
     Math.max(3, cats.length),
     false,
   );
+  // The designer's ramp doubles as category colours; the palette fills any shortfall.
+  const catColors = categorical && A?.ramp ? [...A.ramp, ...paletteCats.filter((c) => !A.ramp!.includes(c))] : paletteCats;
   const colorForCat = (c?: string) => catColors[Math.max(0, cats.indexOf(c || "Other")) % catColors.length];
-  const seq = getPaletteColors(spec.symbology.palette, 7, spec.symbology.reverse);
-  const symbolFill = spec.symbology.paletteKind === "qualitative" ? seq[0] : T.glow ? seq[3] : seq[5];
+  const seq = A?.ramp ? rampFrom(A.ramp, 7) : getPaletteColors(spec.symbology.palette, 7, spec.symbology.reverse);
+  const symbolFill = A?.accent ?? (spec.symbology.paletteKind === "qualitative" ? seq[0] : T.glow ? seq[3] : seq[5]);
+  const accentColor = A?.accent ?? getPaletteColors(spec.symbology.palette, 5, false)[3];
   // The user's own sites must out-rank the reference towns on atlas styles.
   const pointR = spec.mapType === "dot" ? 2.6 * k : (spec.style === "minimal" ? 4.2 : 5.4) * k;
   const radiusOf = (v: number) => proportional ? (v === 0 ? zeroRadius : rScale(Math.abs(v))) : pointR;
@@ -419,8 +479,7 @@ export function buildMap(
     if (isFootprint) {
       const title = titleText("Legend");
       const label = "Included places";
-      const accent = getPaletteColors(spec.symbology.palette, 5, false)[3];
-      const rows = [{ color: accent, label }];
+      const rows = [{ color: accentColor, label }];
       return {
         kind: "classes",
         title: spec.data.valueLabel ? title : [],
@@ -527,6 +586,9 @@ export function buildMap(
 
   // ── Map frame + projection ──
   let frame: Rect = { x: margin, y: margin + headerH, w: W - 2 * margin, h: H - 2 * margin - headerH - footerH };
+  // A double or ornate border is drawn outside the frame, so make room for it.
+  const frameOutset = A?.frame === "ornate" ? 9 * k : A?.frame === "double" ? 4 * k : 0;
+  if (frameOutset) frame = { x: frame.x + frameOutset, y: frame.y + frameOutset, w: frame.w - 2 * frameOutset, h: frame.h - 2 * frameOutset };
   // A report has room for a separate legend column on wide pages.
   const legendGutter = 14 * k;
   const legendAside = legend && (briefing || (headerLayout === "report" && W >= H)) &&
@@ -649,11 +711,15 @@ export function buildMap(
 
   // ── Geometry under the final projection ──
   const path = geoPath(projection);
-  const pathOf = (g: GeoPermissibleObjects) => path(g) ?? "";
+  // The hand finish lets every line wobble like ink; position-based, so shared borders stay shared.
+  const wobble = A?.finish === "hand" ? handWarp(k) : null;
+  const pathOf = (g: GeoPermissibleObjects) => {
+    const d = path(g) ?? "";
+    return wobble ? warpPath(d, wobble, 3.5 * k) : d;
+  };
 
-  const accent = getPaletteColors(spec.symbology.palette, 5, false)[3];
   const regionFill = (ft: CountryFeature) =>
-    isChoropleth ? colorFor(valueByKey.get(keyOf(ft))) : footprintMatched.has(keyOf(ft)) ? accent : T.focusLand;
+    isChoropleth ? colorFor(valueByKey.get(keyOf(ft))) : footprintMatched.has(keyOf(ft)) ? accentColor : T.focusLand;
   const countryLevelJoin = join?.level === "country";
   const isDataUnit = (ft: CountryFeature) =>
     Boolean(join) && (valueByKey.has(keyOf(ft)) || footprintMatched.has(keyOf(ft)));
@@ -717,7 +783,8 @@ export function buildMap(
     focusFeature && !countryLevelJoin ? pathOf(focusFeature as unknown as GeoPermissibleObjects) : "";
 
   // Water-lined coasts (classic atlas engraving): strokes of the land outline under it.
-  const coastPath = style === "classic" ? pathOf({ type: "FeatureCollection", features: drawn } as unknown as GeoPermissibleObjects) : "";
+  const engraved = A?.finish === "engraved";
+  const coastPath = style === "classic" || engraved ? pathOf({ type: "FeatureCollection", features: drawn } as unknown as GeoPermissibleObjects) : "";
 
   // Rivers and lakes, thinned by importance for the map's scale.
   const riverMaxRank = isWorld ? 3 : level === "continent" ? 6 : 10;
@@ -749,14 +816,17 @@ export function buildMap(
   const reliefModes: ReliefMode[] =
     style === "atlas" ? (hasDataFills ? ["atlas", "shade"] : ["atlas"]) : style === "classic" ? ["shade"] : [];
 
-  const symbols = projectSymbols(projection);
+  const emphasisKeys = new Set((A?.emphasis ?? []).map(placeKey).filter(Boolean));
+  const symbols = projectSymbols(projection).map((sy) => (emphasisKeys.has(placeKey(sy.name)) ? { ...sy, emph: true } : sy));
   const graticulePath = f.graticule ? pathOf(geoGraticule10()) : "";
   const spherePath = isWorld ? pathOf({ type: "Sphere" }) : "";
 
   // ── North arrow + scale bar go in corners the legend doesn't use ──
   const northCorner: Corner = legendCorner === "tr" ? "tl" : "tr";
   const scaleCorner: Corner = legendCorner === "br" ? "bl" : "br";
-  const northRect = f.north_arrow ? cornerRect(frame, northCorner, 18 * k, 30 * k, 10 * k) : null;
+  const compass = A?.compass ?? (f.north_arrow ? "arrow" : "none");
+  const northRect = compass === "rose" ? cornerRect(frame, northCorner, 46 * k, 58 * k, 10 * k)
+    : compass === "arrow" ? cornerRect(frame, northCorner, 18 * k, 30 * k, 10 * k) : null;
   const scalebar: ScaleBar | null =
     f.scalebar && !isWorld
       ? computeScaleBar(projection, [frame.x + frame.w / 2, frame.y + frame.h / 2], 100 * k)
@@ -827,8 +897,63 @@ export function buildMap(
     const x = l.anchor === "start" ? l.x : l.anchor === "end" ? l.x - w : l.x - w / 2;
     return { x, y: l.y - pointLabelSize * 0.9, w, h: pointLabelSize * 1.2 };
   });
+
+  // ── Art direction: emphasised places and annotations ──
+  const artMisses: string[] = [];
+  const named = [...regionUnits, ...drawn];
+  const unitFor = (name: string): CountryFeature | undefined => {
+    const key = placeKey(name);
+    if (!key) return undefined;
+    return named.find((ft) => placeKey(ft.properties.name) === key || placeKey(unitName(ft.properties.name)) === key) ??
+      (findCountry(geo, name) as CountryFeature | undefined);
+  };
+  const emphasisPaths: string[] = [];
+  for (const name of A?.emphasis ?? []) {
+    if (symbols.some((sy) => sy.emph && placeKey(sy.name) === placeKey(name))) continue;
+    const ft = unitFor(name);
+    if (ft) emphasisPaths.push(pathOf(ft as unknown as GeoPermissibleObjects));
+    else artMisses.push(`Emphasis "${name}" is not a place on this map.`);
+  }
+  let callouts: Callout[] = [];
+  if (A?.annotations?.length) {
+    const items: { anchor: [number, number]; anchorR?: number; text: string }[] = [];
+    for (const note of A.annotations) {
+      const sym = note.place ? symbols.find((sy) => placeKey(sy.name) === placeKey(note.place)) : undefined;
+      if (sym) {
+        items.push({ anchor: [sym.cx, sym.cy], anchorR: sym.r, text: note.text });
+        continue;
+      }
+      const ft = note.place ? unitFor(note.place) : undefined;
+      const at = ft ? interiorPoint(ft, mainParts(ft)) : null;
+      const xy = at ? projection(at) : null;
+      if (xy && xy[0] >= frame.x && xy[0] <= frame.x + frame.w && xy[1] >= frame.y && xy[1] <= frame.y + frame.h) {
+        items.push({ anchor: [xy[0], xy[1]], text: note.text });
+      } else if (note.x !== undefined && note.y !== undefined) {
+        items.push({ anchor: [frame.x + (note.x / 100) * frame.w, frame.y + (note.y / 100) * frame.h], text: note.text });
+      } else {
+        artMisses.push(`Annotation "${note.text}" points at ${note.place ? `"${note.place}", which is not on this map` : "no place"}.`);
+      }
+    }
+    const placedNotes = placeCallouts(items, {
+      frame,
+      obstacles: [legendRect, northRect, scaleRect, ...pointLabelBoxes, ...unitLabelBoxes].filter((r): r is Rect => r !== null),
+      circles: symbols.map((sy) => ({ cx: sy.cx, cy: sy.cy, r: sy.r + 1.5 * k })),
+      size: 10.5 * k * textScale,
+      k,
+    });
+    callouts = placedNotes.placed;
+    for (const text of placedNotes.dropped) artMisses.push(`Annotation "${text}" found no free space; shorten it or drop another note.`);
+  }
+
+  // Reference labels: on by preset, or as the designer sets the density. Data styles
+  // with "rich" labels name countries, cities and seas, never terrain.
+  const density = A?.labelDensity;
+  const referenceLabels = f.labels && (density === "rich" || (density !== "sparse" && style !== "minimal" && T.refLabels !== false));
+  const labelLayers = atlas && density === "rich" && T.refLabels === false
+    ? { ...atlas, peaks: [], regions: [], lakes: { ...atlas.lakes, features: [] } }
+    : atlas;
   const atlasLabels: MapLabel[] =
-    style !== "minimal" && T.refLabels !== false && f.labels
+    referenceLabels
       ? placeAtlasLabels({
           projection,
           frame,
@@ -836,15 +961,15 @@ export function buildMap(
           level,
           countries: drawn,
           focus: focusFeature,
-          layers: atlas,
-          obstacles: [legendRect, northRect, scaleRect, ...pointLabelBoxes, ...unitLabelBoxes].filter((r): r is Rect => r !== null),
+          layers: labelLayers,
+          obstacles: [legendRect, northRect, scaleRect, ...pointLabelBoxes, ...unitLabelBoxes, ...callouts.map((cl) => cl.box)].filter((r): r is Rect => r !== null),
           circles: symbols.map((sy) => ({ cx: sy.cx, cy: sy.cy, r: sy.r + 1.5 * k })),
-          quiet: isSymbolMap,
+          quiet: density === "rich" ? false : isSymbolMap,
           countryLabels: !(isChoropleth && regionUnits.length),
         })
       : [];
 
-  const footerTop = legendBelow && legendRect ? legendRect.y + legendRect.h : frame.y + frame.h;
+  const footerTop = legendBelow && legendRect ? legendRect.y + legendRect.h : frame.y + frame.h + frameOutset;
 
   return {
     k,
@@ -861,6 +986,15 @@ export function buildMap(
     isWorld,
     style,
     theme: T,
+    dark: A ? isDark(T.paper) : Boolean(T.ink),
+    accent: accentColor,
+    frameKind: (A?.frame ?? null) as FrameKind | null,
+    compass,
+    finish: A?.finish ?? "clean",
+    engraved,
+    emphasisPaths,
+    callouts,
+    artMisses,
     projection,
     reliefModes,
     coastPath,
@@ -1065,10 +1199,11 @@ export function MapArtwork({
   const dataClipId = `cm-data-${id}-${m.units.filter((u) => u.data).length}-${m.regions.length}`;
   const dataUnits = [...m.units.filter((u) => u.data), ...m.regions];
   const c: Ink = { ink: T.ink ?? THEME.ink, muted: T.muted ?? THEME.muted, panel: T.panel ?? THEME.panel, panelBorder: T.panelBorder ?? THEME.panelBorder, paper: T.paper };
-  const dark = Boolean(T.ink);
+  const dark = m.dark;
   // Dot-matrix style: every fill becomes a grid of dots in that colour.
-  const dotColors = T.dots ? Array.from(new Set([...m.units.map((u) => u.fill), ...m.regions.map((u) => u.fill)].filter((f) => f && f !== "none" && f !== "missing-data" && f !== "zero-data"))) : [];
+  const dotColors = T.dots ? Array.from(new Set([...m.units.map((u) => u.fill), ...m.regions.map((u) => u.fill), ...(spec.art?.missing === "plain" ? [T.noData] : [])].filter((f) => f && f !== "none" && f !== "missing-data" && f !== "zero-data"))) : [];
   const paint = (fill: string | undefined, dots = false) => {
+    if (fill === "missing-data" && spec.art?.missing === "plain") return dots ? dotted(T.noData) : T.noData;
     if (fill === "missing-data" || fill === "zero-data") return `url(#cm-${fill}-${id})`;
     return dots ? dotted(fill) : fill;
   };
@@ -1134,6 +1269,8 @@ export function MapArtwork({
             <circle cx={dotStep / 2} cy={dotStep / 2} r={dotStep * 0.36} fill={col} />
           </pattern>
         ))}
+        {m.finish === "grain" && <GrainPattern id={`cm-grain-${id}`} k={k} ink={c.ink} />}
+        {m.engraved && m.coastPath && <path id={`cm-coast-${id}`} d={m.coastPath} />}
         {images?.shade && m.style === "atlas" && dataUnits.length > 0 && (
           <clipPath id={dataClipId}>
             {dataUnits.map((u, i) => (
@@ -1152,7 +1289,11 @@ export function MapArtwork({
         {m.graticulePath && (
           <path d={m.graticulePath} fill="none" stroke={T.graticule} strokeWidth={0.35 * k} strokeOpacity={hasRelief ? 0.45 : 0.6} />
         )}
-        {m.coastPath &&
+        {m.engraved && m.coastPath ? (
+          <g clipPath={m.isWorld ? `url(#${clipId}-sphere)` : undefined}>
+            <WaterLines href={`#cm-coast-${id}`} k={k} water={m.isWorld ? T.sphere : T.water} ink={c.ink} />
+          </g>
+        ) : m.coastPath &&
           [14, 9, 5.5, 2.6].map((w, i) => (
             <path key={`wl${i}`} d={m.coastPath} fill="none" stroke="#5f9bc7" strokeOpacity={0.07 + i * 0.05} strokeWidth={w * k} strokeLinejoin="round" />
           ))}
@@ -1203,6 +1344,9 @@ export function MapArtwork({
           T.focusStroke !== "none" && <path d={m.focusPath} fill="none" stroke={T.focusStroke} strokeWidth={(m.style === "minimal" ? 1.1 : 1.4) * k} strokeLinejoin="round" />
         )}
         {m.isWorld && !T.dots && <path d={m.spherePath} fill="none" stroke={dark ? T.graticule : THEME.muted} strokeWidth={0.6 * k} />}
+        {m.emphasisPaths.map((d, i) => (
+          <path key={`e${i}`} d={d} fill="none" stroke={c.ink} strokeWidth={1.8 * k} strokeLinejoin="round" />
+        ))}
         <g filter={T.glow ? `url(#cm-glow-${id})` : undefined}>
         {m.symbols.map((s, i) => (
           <circle
@@ -1219,7 +1363,11 @@ export function MapArtwork({
             {s.tooltip && <title>{s.tooltip}</title>}
           </circle>
         ))}
+        {m.symbols.filter((s) => s.emph).map((s, i) => (
+          <circle key={`se${i}`} cx={s.cx} cy={s.cy} r={s.r + 2.6 * k} fill="none" stroke={c.ink} strokeWidth={1.2 * k} />
+        ))}
         </g>
+        {m.finish === "grain" && <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} fill={`url(#cm-grain-${id})`} />}
         {m.atlasLabels.map((l, i) => (
           <AtlasLabel key={`a${i}`} label={l} k={k} serif={serif} sans={sans} dark={dark} />
         ))}
@@ -1235,11 +1383,13 @@ export function MapArtwork({
             </text>
           </g>
         ))}
+        {m.callouts.length > 0 && <CalloutMarks callouts={m.callouts} k={k} ink={c.ink} muted={c.muted} paper={T.paper} sans={sans} />}
       </g>
 
       {/* Neatline, a double rule on atlas styles, like a printed plate */}
-      {T.neat !== "none" && <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} fill="none" stroke={THEME.neat} strokeWidth={0.9 * k} />}
-      {(m.style === "atlas" || m.style === "classic") && (
+      {m.frameKind && <FrameMarks frame={frame} kind={m.frameKind} k={k} ink={c.ink} paper={T.paper} />}
+      {!m.frameKind && T.neat !== "none" && <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} fill="none" stroke={THEME.neat} strokeWidth={0.9 * k} />}
+      {!m.frameKind && (m.style === "atlas" || m.style === "classic") && (
         <rect
           x={frame.x - 3 * k}
           y={frame.y - 3 * k}
@@ -1253,7 +1403,7 @@ export function MapArtwork({
 
       {/* ── Title block ── */}
       {m.header.length > 0 && m.headerLayout === "feature" &&
-        <rect x={m.margin} y={m.margin} width={50 * k} height={3.5 * k} fill={getPaletteColors(spec.symbology.palette, 5)[3]} />}
+        <rect x={m.margin} y={m.margin} width={50 * k} height={3.5 * k} fill={m.accent} />}
       {m.header.length > 0 && m.headerLayout === "report" &&
         <line x1={m.margin} x2={width - m.margin} y1={frame.y - 4 * k} y2={frame.y - 4 * k} stroke={c.panelBorder} />}
       {m.header.map((h, i) => (
@@ -1281,7 +1431,9 @@ export function MapArtwork({
         />
       )}
 
-      {m.northRect && <NorthArrow rect={m.northRect} k={k} c={c} />}
+      {m.northRect && (m.compass === "rose"
+        ? <CompassRose rect={m.northRect} k={k} ink={c.ink} paper={T.paper} accent={spec.art?.accent} serif={serif} />
+        : <NorthArrow rect={m.northRect} k={k} c={c} />)}
       {m.scalebar && m.scaleRect && <ScaleBarMark rect={m.scaleRect} bar={m.scalebar} k={k} sans={sans} c={c} />}
       {spec.page.destination === "briefing" && m.legendRect && m.legendRect.x >= frame.x + frame.w &&
         <line x1={m.legendRect.x - 7 * k} x2={m.legendRect.x - 7 * k} y1={frame.y} y2={frame.y + frame.h} stroke={c.panelBorder} />}

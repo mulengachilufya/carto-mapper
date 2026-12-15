@@ -7,7 +7,8 @@ export interface JobRow {
   user_id: string | null;
   created_at: string;
   map_spec: unknown;
-  uploaded_data: { columns: string[]; rows: Row[]; roles?: ColumnRoles; illustrative?: boolean; locationSource?: "natural-earth-places" } | null;
+  /** implied: the rows came from places named in the brief, not from a table. */
+  uploaded_data: { columns: string[]; rows: Row[]; roles?: ColumnRoles; illustrative?: boolean; implied?: boolean; locationSource?: "natural-earth-places" } | null;
   vibe_prompt: string | null;
   status: string | null;
   output_options: { exportPayment?: ExportDetails; [key: string]: unknown } | null;

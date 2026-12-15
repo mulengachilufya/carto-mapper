@@ -32,7 +32,9 @@ export async function PUT(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { jobId?: string; spec?: unknown };
   const job = user && body.jobId ? await getOwnJob(body.jobId, user.id) : null;
   if (!job || !body.spec) return NextResponse.json({ ok: false }, { status: 404 });
-  const spec = parseMapSpec(body.spec);
+  const edited = parseMapSpec(body.spec);
+  // An edit by hand ends the AI designer's remaining steps: the customer has taken over.
+  const spec = edited.design ? { ...edited, design: { ...edited.design, pending: 0 } } : edited;
   const saved = await getServiceSupabase()
     ?.from("map_jobs")
     .update({ map_spec: spec })

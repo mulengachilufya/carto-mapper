@@ -7,7 +7,7 @@ const FAQ = [
   },
   {
     q: "Which places does it know?",
-    a: "Every country; provinces, states and counties for 199 countries; districts for most of them; and over 7,000 cities and towns. Names are matched forgivingly: “Copperbelt Province”, “North Western” and “Kano State” all find their boundaries.",
+    a: "Every country; provinces, states and counties for 199 countries; districts for most of them; and over 7,000 cities and towns. Names are matched forgivingly: “São Paulo State”, “Ile de France” and “Kano State” all find their boundaries.",
   },
   {
     q: "Is it really print quality?",

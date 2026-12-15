@@ -1,7 +1,7 @@
 /**
- * Step 1 of the engine: read the brief. Turns a sentence like "Provinces of Zambia"
- * or "rainfall by district in Malawi for a donor report" into facts the rulebook can
- * act on, where, at what level, about what, and what kind of map. Deterministic:
+ * Step 1 of the engine: read the brief. Turns a sentence like "Prefectures of Japan"
+ * or "rainfall by state in Brazil for a donor report" into facts the rulebook can
+ * act on: where, at what level, about what, and what kind of map. Deterministic:
  * the same words always give the same reading.
  */
 import { COUNTRIES } from "@/lib/profile-options";
@@ -25,7 +25,7 @@ export type Intent = "reference" | "thematic" | "locations" | "footprint";
 export interface Brief {
   text: string;
   place: { name: string; kind: "world" | "region" | "country" } | null;
-  /** Every country named in the brief, in order ("Kenya, Uganda and Tanzania"). */
+  /** Every country named in the brief, in order ("Peru, Chile and Bolivia"). */
   countries: string[];
   /** The units the map is about ("provinces", "districts", "countries", sites). */
   units: { level: UnitLevel; singular: string; plural: string } | null;
@@ -37,6 +37,8 @@ export interface Brief {
   orientation: "portrait" | "landscape" | null;
   /** The user asked for a map with no data behind it ("illustrative", "sample"). */
   illustrative: boolean;
+  /** An invented place (a treasure map, a fantasy realm), not real geography. */
+  fictional: boolean;
 }
 
 // Common ways of naming countries that aren't the list's own spelling.
@@ -50,18 +52,50 @@ const COUNTRY_ALIASES: Record<string, string> = {
   "south korea": "South Korea", korea: "South Korea", "north korea": "North Korea", russia: "Russia", "cape verde": "Cabo Verde",
 };
 
+// Adjectives of nationality, worldwide ("Brazilian states", "Korean provinces").
 const DEMONYMS: Record<string, string> = {
-  zambian: "Zambia", malawian: "Malawi", kenyan: "Kenya", ugandan: "Uganda", tanzanian: "Tanzania",
-  zimbabwean: "Zimbabwe", nigerian: "Nigeria", ghanaian: "Ghana", "south african": "South Africa",
-  brazilian: "Brazil", peruvian: "Peru", colombian: "Colombia", mexican: "Mexico", argentine: "Argentina",
-  canadian: "Canada", british: "United Kingdom", french: "France",
-  german: "Germany", italian: "Italy", spanish: "Spain", japanese: "Japan", indian: "India",
-  indonesian: "Indonesia", filipino: "Philippines", australian: "Australia", vietnamese: "Vietnam",
+  canadian: "Canada", mexican: "Mexico", brazilian: "Brazil", argentine: "Argentina",
+  argentinian: "Argentina", chilean: "Chile", colombian: "Colombia", peruvian: "Peru", venezuelan: "Venezuela",
+  ecuadorian: "Ecuador", bolivian: "Bolivia", uruguayan: "Uruguay", paraguayan: "Paraguay", cuban: "Cuba",
+  jamaican: "Jamaica", guatemalan: "Guatemala", "costa rican": "Costa Rica", panamanian: "Panama",
+  british: "United Kingdom", irish: "Ireland", french: "France", german: "Germany", italian: "Italy",
+  spanish: "Spain", portuguese: "Portugal", dutch: "Netherlands", belgian: "Belgium", swiss: "Switzerland",
+  austrian: "Austria", swedish: "Sweden", norwegian: "Norway", danish: "Denmark", finnish: "Finland",
+  icelandic: "Iceland", polish: "Poland", czech: "Czechia", hungarian: "Hungary", romanian: "Romania",
+  greek: "Greece", turkish: "Turkey", ukrainian: "Ukraine", russian: "Russia",
+  egyptian: "Egypt", moroccan: "Morocco", algerian: "Algeria", tunisian: "Tunisia", nigerian: "Nigeria",
+  ghanaian: "Ghana", senegalese: "Senegal", ethiopian: "Ethiopia", kenyan: "Kenya", ugandan: "Uganda",
+  tanzanian: "Tanzania", rwandan: "Rwanda", zambian: "Zambia", malawian: "Malawi", zimbabwean: "Zimbabwe",
+  mozambican: "Mozambique", angolan: "Angola", namibian: "Namibia", "south african": "South Africa",
+  saudi: "Saudi Arabia", iranian: "Iran", iraqi: "Iraq", israeli: "Israel", jordanian: "Jordan",
+  pakistani: "Pakistan", indian: "India", bangladeshi: "Bangladesh", "sri lankan": "Sri Lanka", nepali: "Nepal",
+  chinese: "China", japanese: "Japan", korean: "South Korea", "south korean": "South Korea", "north korean": "North Korea", taiwanese: "Taiwan",
+  mongolian: "Mongolia", thai: "Thailand", vietnamese: "Vietnam", malaysian: "Malaysia", singaporean: "Singapore",
+  indonesian: "Indonesia", filipino: "Philippines", australian: "Australia", kazakh: "Kazakhstan", uzbek: "Uzbekistan",
 };
+
+/**
+ * A nationality adjective names a country only before a word for its geography
+ * ("Brazilian states", "Zambian mining towns"), never before people or products
+ * ("Chinese restaurants in London" is a map of London).
+ */
+const PLACE_NOUN =
+  "(?:towns?|cit(?:y|ies)|provinces?|states?|regions?|districts?|count(?:y|ies)|municipalit(?:y|ies)|villages?|ports?|islands?|coast(?:line)?|borders?|capital|territor(?:y|ies)|prefectures?|departments?|cantons?|oblasts?|governorates?|parishes|communes?|wards?|constituenc(?:y|ies)|landscape|geography)";
+const DEMONYM_RES = Object.entries(DEMONYMS)
+  .sort((a, b) => b[0].length - a[0].length)
+  .map(([word, country]) => ({ word, country, re: new RegExp(` ${word} (?:[a-z]+ )?${PLACE_NOUN} `) }));
+
+/**
+ * Words that mean an invented place. Real geography always wins: "a treasure-hunt map
+ * of Lisbon" is still Lisbon, drawn by the AI in a treasure-map spirit.
+ */
+const FICTION_WORDS =
+  /\b(?:treasure[- ]?(?:map|hunt|island)|pirate(?:s|'s)? (?:map|island|cove)|fantasy|fictional|fictitious|imaginary|invented|made[- ]up|make[- ]believe|dungeons? (?:&|and) dragons|d&d|dnd|ttrpg|rpg|tabletop|world[- ]?building|campaign map|my (?:novel|book|story|game|campaign|world)|enchanted|mythical|dragons?|elves|elven|dwarven|orcs?|wizards?|kingdoms? of [a-z]+ (?:and|or) [a-z]+)\b/;
+const STRONG_FICTION = /\b(?:fictional|fictitious|imaginary|invented|made[- ]up|make[- ]believe|fantasy (?:world|realm|kingdom|continent|map)|treasure map)\b/;
 
 const NAMES: { norm: string; name: string }[] = [
   ...COUNTRIES.map((c) => ({ norm: normalizeName(c), name: c })),
-  ...Object.entries({ ...COUNTRY_ALIASES, ...DEMONYMS }).map(([a, c]) => ({ norm: a, name: c })),
+  ...Object.entries(COUNTRY_ALIASES).map(([a, c]) => ({ norm: a, name: c })),
   // Longest first, so "south sudan" wins over "sudan" and "niger" can't match inside "nigeria".
 ].sort((a, b) => b.norm.length - a.norm.length);
 
@@ -74,8 +108,15 @@ export const displayCountry = (c: string) => DISPLAY[c] ?? c;
 
 /** Every country named in the text, in reading order. */
 function countriesIn(text: string, norm: string): string[] {
-  let padded = ` ${norm} `;
+  // Continents first, so "South America" can never be read as "America".
+  let padded = ` ${norm} `.replace(/ (south|north|central|latin) america /g, (m) => " ".repeat(m.length));
   const found: { name: string; at: number }[] = [];
+  for (const d of DEMONYM_RES) {
+    const m = padded.match(d.re);
+    if (!m || m.index === undefined) continue;
+    if (!found.some((f) => f.name === d.country)) found.push({ name: d.country, at: m.index });
+    padded = padded.slice(0, m.index) + " " + "#".repeat(d.word.length) + padded.slice(m.index + d.word.length + 1);
+  }
   for (const n of NAMES) {
     // "us" is a pronoun in prose, only the capitalised abbreviation counts.
     if (n.norm === "us") continue;
@@ -104,7 +145,7 @@ export function readBrief(text: string, opts: { hasData?: boolean } = {}): Brief
     else if (WORLD_WORDS.test(t) || countries.length > 1) place = { name: "World", kind: "world" };
   }
 
-  // Which units. "Provinces of Zambia" → Zambia's first level, named as Zambians do.
+  // Which units. "Prefectures of Japan" → Japan's first level, named the way Japan names it.
   let units: Brief["units"] = null;
   const word = UNIT_WORDS.find((u) => u.re.test(t));
   if (word) {
@@ -127,6 +168,9 @@ export function readBrief(text: string, opts: { hasData?: boolean } = {}): Brief
   const year = ym ? (ym[1] ? `Since ${ym[2]}` : ym[2]) : null;
   const orientation = /\bportrait\b|\btall\b|\bvertical\b/.test(t) ? "portrait" : /\blandscape\b|\bwide\b|\bslide\b|\bpresentation\b|\bdeck\b/.test(t) ? "landscape" : null;
   const illustrative = /\billustrative\b|\bsample data\b|\bexample data\b|\bdummy\b|\bfake data\b/.test(t);
+  // An invented place, unless the brief names real geography (strong words win anyway).
+  const namedPlace = /\b(?:in|of|across|around|near)\s+(?:the\s+)?[A-Z][a-z]+/.test(text);
+  const fictional = !opts.hasData && (STRONG_FICTION.test(t) || (FICTION_WORDS.test(t) && !place && countries.length === 0 && !namedPlace));
 
   // What kind of map
   const locator = /\b(?:sites?|locations?|waypoints?|amenities|facilities|campgrounds?|campsites?|farms?|barns?|gates?)\b/.test(t) &&
@@ -138,13 +182,14 @@ export function readBrief(text: string, opts: { hasData?: boolean } = {}): Brief
   else if (opts.hasData) intent = "thematic";
   else intent = "reference";
 
-  // Several countries named: that list is the data ("where we work: Kenya, Uganda, Tanzania").
+  // Several countries named: that list is the data ("where we work: Peru, Chile, Bolivia").
   if (countries.length > 1 && intent === "reference") intent = "footprint";
 
-  return { text, place, countries: countries.map(displayCountry), units, theme, intent, style, palette, year, orientation, illustrative };
+  if (fictional) return { text, place: null, countries: [], units: null, theme: null, intent: "reference", style, palette, year, orientation, illustrative: false, fictional };
+  return { text, place, countries: countries.map(displayCountry), units, theme, intent, style, palette, year, orientation, illustrative, fictional };
 }
 
-/** "Provinces of Zambia", how an atlas names a reference plate. */
+/** "Prefectures of Japan", how an atlas names a reference plate. */
 export function referenceTitle(b: Brief): string | null {
   if (!b.place) return null;
   if (b.units && b.units.level !== "points" && b.units.level !== "countries" && b.place.kind === "country")

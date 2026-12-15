@@ -10,7 +10,8 @@ export function needsPrivateData(text: string) {
 }
 
 export function wantsResearch(brief: Brief, explicit = false) {
-  if (!brief.text.trim() || brief.illustrative || needsPrivateData(brief.text)) return false;
+  // An invented place has no public data to find.
+  if (!brief.text.trim() || brief.illustrative || brief.fictional || needsPrivateData(brief.text)) return false;
   const evidenceRequested = /\b(?:research|look up|find public|find official|most|least|top|bottom|largest|smallest|best|worst|rank(?:ing|ed)?|by population|development|developed|electricity access|economic activity|median|mean|average|compare|comparison|per capita|distribution|rate)\b/i.test(brief.text);
   return explicit || evidenceRequested || brief.intent === "locations" || brief.intent === "thematic";
 }

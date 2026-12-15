@@ -15,8 +15,12 @@ export const MAP_TYPES = [
   "dot", // one dot per record (density)
   "point", // simple located points
   "categorical_point", // points coloured by category
-  "reference", // an atlas plate: the units themselves, tinted and named (e.g. "Provinces of Zambia")
+  "reference", // an atlas plate: the units themselves, tinted and named (e.g. "Prefectures of Japan")
+  "fictional", // an invented place (a treasure island, a fantasy realm), drawn from spec.fiction
 ] as const;
+
+/** Map types drawn on real geography (everything except an invented world). */
+export const REAL_MAP_TYPES = MAP_TYPES.filter((t) => t !== "fictional") as Exclude<(typeof MAP_TYPES)[number], "fictional">[];
 
 export const GEO_LEVELS = [
   "world",
@@ -74,6 +78,111 @@ export const ResearchSourcesSchema = z.object({
   })).min(1).max(12),
 });
 
+const HEX = z.string().regex(/^#[0-9a-f]{6}$/i);
+
+/** Finishes: how the ink sits on the page. "clean" is the default vector look. */
+export const FINISHES = ["clean", "hand", "engraved", "grain"] as const;
+export const FRAMES = ["none", "rule", "double", "ornate"] as const;
+export const COMPASSES = ["arrow", "rose", "none"] as const;
+export const LABEL_DENSITIES = ["sparse", "normal", "rich"] as const;
+
+/**
+ * A note written on the map, pinned to a place in the data or the boundaries (real
+ * maps) or to a point on the canvas (invented maps, x and y from 0 to 100).
+ */
+export const AnnotationSchema = z.object({
+  text: z.string().min(1).max(160),
+  place: z.string().max(100).optional(),
+  x: z.number().min(0).max(100).optional(),
+  y: z.number().min(0).max(100).optional(),
+});
+export type Annotation = z.infer<typeof AnnotationSchema>;
+
+/**
+ * The art direction the AI designer can set beyond the style presets. Every field is
+ * optional: a spec without `art` renders exactly as the style preset draws it.
+ */
+export const ArtSchema = z.object({
+  /** Data colours, light to dark (or low, midpoint, high for diverging data). */
+  ramp: z.array(HEX).min(2).max(9).optional(),
+  /** One colour for highlighted places and single-colour symbols. */
+  accent: HEX.optional(),
+  paper: HEX.optional(),
+  land: HEX.optional(),
+  water: HEX.optional(),
+  border: HEX.optional(),
+  ink: HEX.optional(),
+  /** Places drawn with extra weight (names as in the data or the boundaries). */
+  emphasis: z.array(z.string().max(100)).max(12).optional(),
+  annotations: z.array(AnnotationSchema).max(6).optional(),
+  finish: z.enum(FINISHES).optional(),
+  frame: z.enum(FRAMES).optional(),
+  compass: z.enum(COMPASSES).optional(),
+  labelDensity: z.enum(LABEL_DENSITIES).optional(),
+  /** Places without data: hatched (default) or a plain quiet grey. */
+  missing: z.enum(["hatch", "plain"]).optional(),
+});
+export type Art = z.infer<typeof ArtSchema>;
+
+/** A point on an invented map's canvas: x from the left, y from the top, 0 to 100. */
+const CanvasPoint = z.object({ x: z.number().min(-5).max(105), y: z.number().min(-5).max(105) });
+export type CanvasPoint = z.infer<typeof CanvasPoint>;
+const Named = z.string().max(60).optional();
+
+export const FICTION_PLACE_KINDS = [
+  "city", "town", "village", "castle", "tower", "ruin", "temple", "port", "cave",
+  "camp", "landmark", "shipwreck", "treasure", "lighthouse", "mine", "bridge",
+] as const;
+export const FICTION_AREA_KINDS = ["realm", "region", "ocean", "sea", "bay", "strait", "desert", "marsh", "plain", "isle"] as const;
+export const FICTION_ROUTE_KINDS = ["trail", "road", "sea"] as const;
+
+/**
+ * An invented world, sketched by the designer on a 0 to 100 canvas. The renderer
+ * turns the coarse sketch into an organic drawing (fractal coastlines, meandering
+ * rivers, hand-drawn mountains and trees) from `seed`, so the same spec always
+ * draws the same map.
+ */
+export const FictionSchema = z.object({
+  seed: z.number().int().min(0).max(2 ** 31).default(1),
+  /** Canvas proportions; the canvas is fitted into the map frame. */
+  aspect: z.number().min(0.4).max(2.5).default(1.4),
+  /** Text for the scale bar, e.g. "10 leagues". Empty or missing: no scale bar. */
+  scaleLabel: z.string().max(40).optional(),
+  lands: z.array(z.object({ name: Named, outline: z.array(CanvasPoint).min(3).max(60), roughness: z.number().min(0).max(1).default(0.5) })).min(1).max(14),
+  lakes: z.array(z.object({ name: Named, outline: z.array(CanvasPoint).min(3).max(30) })).max(10).default([]),
+  rivers: z.array(z.object({ name: Named, path: z.array(CanvasPoint).min(2).max(30) })).max(12).default([]),
+  mountains: z.array(z.object({ name: Named, path: z.array(CanvasPoint).min(1).max(20), height: z.number().min(0).max(1).default(0.6) })).max(12).default([]),
+  forests: z.array(z.object({ name: Named, outline: z.array(CanvasPoint).min(3).max(24) })).max(12).default([]),
+  borders: z.array(z.object({ path: z.array(CanvasPoint).min(2).max(30) })).max(10).default([]),
+  areas: z.array(z.object({ name: z.string().min(1).max(60), at: CanvasPoint, kind: z.enum(FICTION_AREA_KINDS).default("region") })).max(16).default([]),
+  places: z.array(z.object({ name: z.string().max(60).default(""), at: CanvasPoint, kind: z.enum(FICTION_PLACE_KINDS).default("town") })).max(40).default([]),
+  routes: z.array(z.object({ name: Named, path: z.array(CanvasPoint).min(2).max(30), kind: z.enum(FICTION_ROUTE_KINDS).default("trail") })).max(10).default([]),
+});
+export type Fiction = z.infer<typeof FictionSchema>;
+
+/** Choices the customer made, which no designer may change. */
+export const DESIGN_LOCKS = ["title", "words", "style", "palette", "fonts", "layout", "mapType", "geography", "furniture"] as const;
+export type DesignLock = (typeof DESIGN_LOCKS)[number];
+
+/** How the map was designed, for the customer and for measuring how often the AI ran. */
+export const DesignMetaSchema = z.object({
+  engine: z.enum(["ai", "rules"]),
+  model: z.string().max(60).optional(),
+  /** Times the designer looked at a rendered preview and revised it. */
+  reviews: z.number().int().min(0).max(10).default(0),
+  /** Design steps still to run (the first is the AI's draft while engine is "rules"). */
+  pending: z.number().int().min(0).max(6).default(0),
+  locks: z.array(z.enum(DESIGN_LOCKS)).default([]),
+  /** The customer's latest change request, which the reviews also check. */
+  request: z.string().max(400).optional(),
+  /** What the designer saw on its last look at the render. */
+  critique: z.array(z.string().max(300)).max(8).optional(),
+  /** Why the rules designed it, when the AI did not. */
+  fallbackReason: z.string().max(200).optional(),
+  ms: z.number().int().min(0).optional(),
+});
+export type DesignMeta = z.infer<typeof DesignMetaSchema>;
+
 export const DEFAULT_MAP_FONT = "Carlito";
 /** A plausible font family name: letters, digits and spaces only. */
 const FONT_NAME = /^[A-Za-z0-9][A-Za-z0-9 ]{1,40}$/;
@@ -96,7 +205,7 @@ export const MapSpecSchema = z.object({
   geography: z
     .object({
       level: z.enum(GEO_LEVELS).default("world"),
-      region: z.string().optional(), // e.g. "Zambia", "East Africa"
+      region: z.string().optional(), // e.g. "Japan", "Western Europe"
       iso: z.string().optional(), // ISO A3 if a single country, e.g. "ZMB"
       focus: z.array(z.string()).optional(), // names to emphasise
       projectionHint: z.string().optional(), // e.g. "equalEarth" | "albers" | "mercator"
@@ -190,6 +299,12 @@ export const MapSpecSchema = z.object({
 
   notes: z.string().optional(), // human-readable rationale
 
+  /** Art direction beyond the style preset (custom colours, notes, finishes). */
+  art: ArtSchema.optional(),
+  /** The invented world, for mapType "fictional". */
+  fiction: FictionSchema.optional(),
+  design: DesignMetaSchema.optional(),
+
   /** The engine's decision log: every rule applied and every correction the checks made. */
   decisions: z.array(DecisionSchema).optional(),
 });
@@ -223,6 +338,9 @@ function dropPath(obj: unknown, path: (string | number)[]) {
     cur = next as Record<string | number, unknown>;
   }
   const last = path[path.length - 1];
+  // A required value that is missing can't be dropped; drop what holds it instead
+  // (a coastline with no outline loses that coastline, not the whole map).
+  if (!(last in cur)) return dropPath(obj, path.slice(0, -1));
   if (Array.isArray(cur) && typeof last === "number") cur.splice(last, 1);
   else delete cur[last];
 }

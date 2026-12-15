@@ -35,7 +35,8 @@ const PROMPT_IDEAS = [
   "Where we work in Central America, for our annual report",
   "Our coffee cooperatives in the Colombian highlands",
   "Renewable share of electricity for every country",
-  "Which Zambian towns are the most developed as of 2026?",
+  "Life expectancy across South America, for a school project",
+  "A treasure map of a pirate island for a birthday party",
 ];
 
 const PASTE_IDEAS: { label: string; text: string }[] = [
@@ -211,7 +212,7 @@ export function BriefStep({ geo, prompt, table, roles, files, onPromptChange, on
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value)}
           rows={3}
-          placeholder="e.g. Vaccination coverage by district in Uganda, for a donor report"
+          placeholder="e.g. Vaccination coverage by state in Brazil, for a donor report"
           className="mt-5 w-full resize-none rounded-lg border border-line bg-paper p-4 text-lg outline-none transition-colors placeholder:text-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/20"
         />
         <div className="mt-3 flex flex-wrap gap-2">

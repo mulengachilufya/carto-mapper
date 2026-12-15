@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { applyRevisionHeuristic, type GenerateInput } from "@/lib/mapspec/generate";
 import { plan, finalize, noDash, readBrief } from "@/lib/engine";
+import { isPlainTitle } from "@/lib/engine/inspect";
 import { researchMap } from "@/lib/engine/research";
 import { isResearchInstruction, wantsResearch } from "@/lib/engine/research-intent";
 import { missingMapInput } from "@/lib/engine/evidence";
-import { generateMapSpecWithClaude, hasAnthropic } from "@/lib/mapspec/claude";
-import { parseMapSpec, MAP_TYPES, MAP_STYLES, GEO_LEVELS, type Decision, type MapSpec } from "@/lib/mapspec/schema";
+import { hasDesigner } from "@/lib/design/ai";
+import { buildJob, locksFor } from "@/lib/design/job";
+import { designBudget, maxReviews, runDesign } from "@/lib/design/loop";
+import { parseMapSpec, MAP_TYPES, MAP_STYLES, GEO_LEVELS, DEFAULT_MAP_FONT, type Decision, type DesignLock, type MapSpec } from "@/lib/mapspec/schema";
 import { paletteKind, PALETTES_BY_KIND } from "@/lib/cartography/palettes";
 import { accountsEnabled, getCurrentUser, getServiceSupabase } from "@/lib/supabase/server";
 import { getOwnJob, type JobRow } from "@/lib/jobs";
@@ -13,10 +16,13 @@ import { asCoordinate } from "@/lib/data/parse";
 import { localPointBounds } from "@/lib/cartography/geo";
 
 export const runtime = "nodejs";
-// Keep cited research within the platform’s 60-second synchronous limit.
-export const maxDuration = 57;
+// The ceiling for long-running hosts (Vercel). The work itself keeps to the design
+// budget (lib/design/loop.ts), which stops well inside a 60-second host limit too;
+// the AI designer's later steps continue in /api/design/step.
+export const maxDuration = 300;
 
 export async function POST(req: Request) {
+  const started = Date.now();
   let body: Record<string, unknown>;
   try {
     body = await req.json();
@@ -106,28 +112,12 @@ export async function POST(req: Request) {
   }, { status: 422 });
   const baseline = lockedType && (input.table?.rows.length || lockedType === "reference") ? parseMapSpec({ ...run.plan.spec, mapType: lockedType }) : run.plan.spec;
 
-  let spec: MapSpec;
-  let engine: "claude" | "rules" = "rules";
-  let rationale: unknown = null;
-  let aiDecisions: Decision[] | undefined;
-  try {
-    const localLocator = input.geography?.level === "city" && Boolean(input.roles?.latField && input.roles.lonField) && !input.roles?.valueField;
-    if (hasAnthropic() && !research && !previousResearch && !localLocator) {
-      const d = await generateMapSpecWithClaude(input, revision, { brief: run.brief, spec: baseline });
-      spec = d.spec;
-      rationale = d.rationale;
-      aiDecisions = d.decisions;
-      engine = "claude";
-    } else if (revision?.revisionRequest && revision.previousSpec) {
-      spec = applyRevisionHeuristic(revision.previousSpec, revision.revisionRequest);
-    } else {
-      spec = baseline;
-    }
-  } catch (err) {
-    console.error("generate-spec: AI designer unavailable, using the rulebook:", err);
-    spec = revision?.revisionRequest && revision.previousSpec ? applyRevisionHeuristic(revision.previousSpec, revision.revisionRequest) : baseline;
-    engine = "rules";
-  }
+  // The rulebook's map, or the previous map with the requested change, is the floor:
+  // the AI designer works from it, and the customer gets it if the designer can't.
+  const localLocator = input.geography?.level === "city" && Boolean(input.roles?.latField && input.roles.lonField) && !input.roles?.valueField;
+  let spec: MapSpec = revision?.revisionRequest && revision.previousSpec
+    ? applyRevisionHeuristic(revision.previousSpec, revision.revisionRequest)
+    : baseline;
 
   // Branding and the user's own furniture toggles always win.
   if (body.branding && typeof body.branding === "object") spec = parseMapSpec({ ...spec, branding: body.branding });
@@ -141,11 +131,11 @@ export async function POST(req: Request) {
   if (!revision && !run.brief.style && OLD_LOOKS.includes(spec.style) && !OLD_LOOKS.includes(baseline.style))
     spec = parseMapSpec({ ...spec, style: baseline.style });
 
-  // Every spec, rulebook's, AI's or revised, passes the engine's checks.
-  spec = finalize(spec, run, facts, { aiDecisions, revision: revision?.revisionRequest });
-  // Titles: the customer's own title, word for word. Otherwise a plain third-person title
-  // ("Public Universities in Zambia, 2026"); anything that reads like a question or a pitch
-  // falls back to the rulebook's.
+  // Every spec passes the engine's checks.
+  spec = finalize(spec, run, facts, { revision: revision?.revisionRequest });
+  // Titles: the customer's own title, word for word. Otherwise a plain statement of what
+  // and where ("Median Home Value by State, United States, 2026"); anything that reads
+  // like a question or a pitch falls back to the rulebook's.
   const titleAsked = Boolean(revision?.revisionRequest && /title|call it|name it|heading/i.test(revision.revisionRequest));
   if (userTitle && !titleAsked) spec = parseMapSpec({ ...spec, title: noDash(userTitle) });
   else if (!titleAsked && !isPlainTitle(spec.title)) spec = parseMapSpec({ ...spec, title: (revision?.previousSpec.title && isPlainTitle(revision.previousSpec.title) ? revision.previousSpec.title : run.plan.spec.title) });
@@ -167,8 +157,11 @@ export async function POST(req: Request) {
       placeCorrections: previous.placeCorrections, coordinateCorrections: previous.coordinateCorrections,
     });
   }
-  else if (f && typeof f.title === "string" && typeof f.text === "string" && FONT.test(f.title) && FONT.test(f.text))
-    spec = parseMapSpec({ ...spec, typography: { title: f.title, text: f.text } });
+  // The wizard's starting fonts aren't a choice: the designer (or an invented map's
+  // own type) may set them.
+  const pickedFonts = f && typeof f.title === "string" && typeof f.text === "string" && FONT.test(f.title) && FONT.test(f.text) &&
+    !(f.title === DEFAULT_MAP_FONT && f.text === DEFAULT_MAP_FONT) ? { title: f.title, text: f.text } : null;
+  if (!revision && pickedFonts) spec = parseMapSpec({ ...spec, typography: { ...spec.typography, ...pickedFonts } });
 
   if (research) {
     spec = parseMapSpec({
@@ -210,8 +203,44 @@ export async function POST(req: Request) {
       decisions: [...(spec.decisions ?? []).filter((d) => !(look && d.topic === "Style") && !(recolour && d.topic === "Colour")), ...picked],
     });
   }
-  // Rows implied by the brief itself ("where we work: Kenya, Uganda, Tanzania").
+  // Rows implied by the brief itself ("where we work: Peru, Chile, Bolivia").
   const impliedRows = !input.table?.rows.length ? run.plan.rows ?? null : null;
+
+  // The AI designer: what the customer fixed stays fixed; the rest is its to design.
+  const request = revision ? revision.revisionRequest ?? "" : undefined;
+  const locks = new Set<DesignLock>(locksFor({
+    userTitle: Boolean(userTitle),
+    researched: Boolean(research || previousResearch),
+    look: Boolean(look) && !revision,
+    palette: Boolean(pal) && !revision,
+    fonts: pickedFonts,
+    lockedType: Boolean(lockedType),
+    outputOptions: Boolean(body.outputOptions),
+    revisionRequest: request,
+  }));
+  for (const lock of revision?.previousSpec.design?.locks ?? []) {
+    if (!REOPENED_BY[lock]?.test(request ?? "")) locks.add(lock);
+  }
+  // Without a table the map type follows the brief (an atlas plate, a footprint, an invented world).
+  if (!input.table?.rows.length) locks.add("mapType");
+  const designable = hasDesigner() && !localLocator;
+  spec = parseMapSpec({
+    ...spec,
+    design: {
+      engine: "rules", reviews: 0, pending: designable ? 1 + maxReviews() : 0, locks: [...locks],
+      request: request?.slice(0, 400) || undefined,
+      fallbackReason: designable ? undefined : hasDesigner() ? "site maps are laid out by the rulebook" : "the AI designer isn't set up on this server",
+    },
+  });
+  if (designable) {
+    const job = buildJob({
+      vibe: input.vibe ?? "", answers: input.answers, table: input.table ?? null, roles: input.roles, resolved: input.geography, userTitle,
+      revision: revision ? { request: request ?? "", previous: revision.previousSpec } : undefined,
+      base: spec, impliedRows,
+    });
+    // The draft runs here when there's time; each look at the render is its own request.
+    spec = await runDesign(job, spec, designBudget(started), req.signal, 1);
+  }
 
   // Both first drafts and revisions persist before the response. Payment belongs to the UUID.
   let savedId = existing?.id ?? null;
@@ -225,7 +254,7 @@ export async function POST(req: Request) {
       uploaded_data: input.table
         ? { ...input.table, rowCount: Math.min(input.table.rows.length, 5000), rows: input.table.rows.slice(0, 5000), roles: input.roles }
         : impliedRows
-          ? { columns: ["Country"], rows: impliedRows, rowCount: impliedRows.length, roles: { nameField: "Country" } }
+          ? { columns: ["Country"], rows: impliedRows, rowCount: impliedRows.length, roles: { nameField: "Country" }, implied: true }
           : null,
       map_spec: spec,
     };
@@ -239,15 +268,18 @@ export async function POST(req: Request) {
     savedId = result.data.id;
   }
 
-  return NextResponse.json({ spec, mapId: savedId, jobId: savedId, engine, rationale, rows: research?.table.rows ?? impliedRows, researchedTable: research?.table, researchedRoles: research?.roles });
+  return NextResponse.json({
+    spec, mapId: savedId, jobId: savedId,
+    engine: spec.design?.engine === "ai" ? "claude" : "rules",
+    rationale: spec.design?.engine === "ai" ? spec.notes ?? null : null,
+    pending: spec.design?.pending ?? 0,
+    rows: research?.table.rows ?? impliedRows, researchedTable: research?.table, researchedRoles: research?.roles,
+  });
 }
 
-/** A title states what and where, in the third person. No questions, no pitch, no "map of". */
-function isPlainTitle(t: string): boolean {
-  const x = t.trim();
-  if (!x || /[?!]/.test(x)) return false;
-  if (/^(where|how|why|what|which|who|when|here|this|these|see|explore|discover|meet|map\b|a map|the map|mapping|showing|visuali[sz]ing|tracking|inside|behind)/i.test(x)) return false;
-  if (/\b(you|your|our|we|us)\b/i.test(x)) return false;
-  if (/\b(are|is)\s*$/i.test(x)) return false;
-  return true;
-}
+/** A lock the customer set before comes off when their change request is about it. */
+const REOPENED_BY: Partial<Record<DesignLock, RegExp>> = {
+  style: /\b(style|look|dark|night|dots?|dotted|atlas|classic|minimal|editorial|terrain|physical|political|vintage|old|modern)\b/i,
+  palette: /\b(colou?rs?|palette|green|blue|red|purple|orange|grey|gray|brown|pink|teal|yellow|gold|black|white)\b/i,
+  furniture: /\b(legend|scale|north|grid|graticule|arrow|compass|labels?|place names?|caption|source)\b/i,
+};

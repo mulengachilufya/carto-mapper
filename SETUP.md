@@ -119,6 +119,23 @@ Manual review remains available if automatic verification is delayed or absent.
    - `RESEND_API_KEY` *(for the welcome email)*
 4. **Deploy.** Old `STRIPE_*` variables can be deleted.
 
+### The AI designer and time limits
+
+With `ANTHROPIC_API_KEY` set, the AI designer drafts each map, then looks at a render of it
+and refines it (each look is its own short request, so no single request runs long). Facts on
+the map are checked against the customer's data; anything unsupported is removed. If the AI
+is slow, busy or declines, the rulebook's map is kept and the preview says why.
+
+How long the AI may work depends on the host. On Vercel (detected automatically) a request can
+run for up to 300 seconds; on Netlify the limit is about 60, so the designer gets 48. These
+optional variables change the defaults:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `CARTOMAPPER_DESIGN_BUDGET_SECONDS` | 250 on Vercel, 48 elsewhere | seconds the designer may use per request |
+| `CARTOMAPPER_DESIGN_REVIEWS` | 2 | times it looks at the render and refines (0 to 4) |
+| `CARTOMAPPER_DESIGN_EFFORT` | medium | how hard it thinks: low, medium, high, xhigh or max |
+
 ---
 
 ## 5. PDF export (client-side)

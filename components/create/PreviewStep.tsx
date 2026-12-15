@@ -20,6 +20,10 @@ interface Props {
   mapId: string | null;
   returningFromPayment?: boolean;
   busy: boolean;
+  /** What the AI designer is doing to this map right now, if anything. */
+  refining?: string | null;
+  /** The map as the server saved it (no need to save it again). */
+  serverSpec?: MapSpec | null;
 }
 
 const FURNITURE_TOGGLES: { key: keyof Furniture; label: string }[] = [
@@ -35,7 +39,7 @@ const FURNITURE_TOGGLES: { key: keyof Furniture; label: string }[] = [
 
 const STYLES = LOOKS;
 
-export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId, returningFromPayment, busy }: Props) {
+export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId, returningFromPayment, busy, refining, serverSpec }: Props) {
   const [revision, setRevision] = useState("");
   const [exporting, setExporting] = useState(Boolean(returningFromPayment));
   const [preview, setPreview] = useState<{ spec: MapSpec; url: string } | null>(null);
@@ -49,7 +53,7 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        if (mapId && inserted.current !== spec) {
+        if (mapId && inserted.current !== spec && spec !== serverSpec) {
           const save = saveQueue.current.catch(() => {}).then(async () => {
             const saved = await fetch("/api/job", {
               method: "PUT",
@@ -85,7 +89,7 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
       controller.abort();
       if (image) URL.revokeObjectURL(image);
     };
-  }, [data, mapId, spec]);
+  }, [data, mapId, spec, serverSpec]);
 
   const previewUrl = preview?.spec === spec ? preview.url : null;
   const previewImage = previewUrl
@@ -115,6 +119,7 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_300px]">
         {/* Map */}
         <div>
+          <DesignStatus spec={spec} refining={refining} />
           <div className="overflow-hidden rounded-xl border border-line bg-paper shadow-sm">
             {previewImage}
           </div>
@@ -248,7 +253,7 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
         <Button onClick={onBack} variant="ghost">← Back</Button>
-        <Button onClick={() => setExporting(true)} disabled={busy || !mapId || !previewUrl}>Preview / Export</Button>
+        <Button onClick={() => setExporting(true)} disabled={busy || Boolean(refining) || !mapId || !previewUrl}>Preview / Export</Button>
       </div>
       {mapId && exporting && (
         <ExportDialog mapId={mapId} returningFromPayment={returningFromPayment} onClose={() => setExporting(false)}>
@@ -257,6 +262,24 @@ export function PreviewStep({ geo, spec, data, setSpec, onRevise, onBack, mapId,
       )}
     </div>
   );
+}
+
+/** Who designed the map, said plainly: the AI designer, or the rulebook and why. */
+function DesignStatus({ spec, refining }: { spec: MapSpec; refining?: string | null }) {
+  const d = spec.design;
+  if (refining) return (
+    <p className="mb-3 flex items-center gap-2 text-sm text-ink" role="status">
+      <span className="h-2 w-2 animate-pulse rounded-full bg-accent" aria-hidden />
+      {refining}. You can keep editing; any change you make wins.
+    </p>
+  );
+  if (!d) return null;
+  if (d.engine === "ai") return (
+    <p className="mb-3 text-sm text-muted">
+      Designed by the AI designer{d.reviews ? `, which checked the render and refined it ${d.reviews === 1 ? "once" : `${d.reviews} times`}` : ""}.
+    </p>
+  );
+  return d.fallbackReason ? <p className="mb-3 text-sm text-muted">The rulebook designed this map because {d.fallbackReason.replace(/\.$/, "")}.</p> : null;
 }
 
 const SOURCE: Record<Decision["by"], { label: string; cls: string }> = {
